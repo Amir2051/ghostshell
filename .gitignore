@@ -1,0 +1,22 @@
+# Personal / secret
+/.env
+/local.properties
+/keystore/
+*.keystore
+*.jks
+
+# Build output
+.gradle/
+.kotlin/
+build/
+app/.cxx/
+*.apk
+
+# Downloads (fetched by scripts)
+/third_party/llama.cpp/
+/models/
+/wakeword/work/
+
+# Python / logs
+__pycache__/
+*.log

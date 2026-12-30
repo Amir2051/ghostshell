@@ -1,0 +1,23 @@
+# Copy to ~/.config/systemd/user/ghostshell-relay.service, fill in the three values, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now ghostshell-relay
+[Unit]
+Description=GhostShell tablet relay (Tailscale only)
+After=network-online.target
+
+[Service]
+Type=simple
+# Change: path to this repository's server folder.
+WorkingDirectory=%h/ghostshell/server
+# Change: your PC's Tailscale IP, and the port of your local model server (llama-server).
+# Add --key-file <path> if your model server needs an API key.
+# Optional home-network fallback (works when the internet is down): add
+#   --lan 0.0.0.0:8091 --lan-token-file %h/.config/ghostshell/lan-token
+# and put the same token in the app's local.properties as ghost.lan.token (plus ghost.lan=<pc-lan-ip>:8091).
+ExecStart=/usr/bin/python3 -I %h/ghostshell/server/ghost_relay.py --listen 100.x.y.z:8080 --gate 8081
+UMask=0077
+NoNewPrivileges=true
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,27 @@
+model_name: hey_miya
+target_phrase: ["hey miya"]
+custom_negative_phrases: ["hey maya", "hey mia", "hey media", "hey mira", "hey nia", "hey miyagi", "okay miya",
+  "hey my", "hey mister", "hi maya", "amelia", "hey mama", "hey ma", "hey milo", "hey mina", "hey mimi",
+  "hey me", "hey you", "hey siri", "hey jarvis", "they made it", "say miya", "hey neha", "hey kia"]
+n_samples: 10000
+n_samples_val: 1500
+tts_batch_size: 50
+augmentation_batch_size: 16
+piper_sample_generator_path: "./work/piper-sample-generator"
+output_dir: "./work/out"
+rir_paths: ["./work/data/mit_rirs"]
+background_paths: ["./work/data/audioset_16k"]
+background_paths_duplication_rate: [1]
+false_positive_validation_data_path: "./work/data/validation_set_features.npy"
+augmentation_rounds: 1
+feature_data_files:
+  "ACAV100M_sample": "./work/data/openwakeword_features_ACAV100M_2000_hrs_16bit.npy"
+batch_n_per_class:
+  "ACAV100M_sample": 1024
+  "adversarial_negative": 50
+  "positive": 50
+model_type: "dnn"
+layer_size: 64
+steps: 30000
+max_negative_weight: 400
+target_false_positives_per_hour: 0.5
