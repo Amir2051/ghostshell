@@ -440,33 +440,88 @@ class GhostService : Service() {
 
     private val speechFile by lazy { File(cacheDir, "ghost-speech.wav") }
 
-    private val cloudFile by lazy { File(cacheDir, "ghost-speech.mp3") }
     /** Skip the ElevenLabs voice until this time after a failure (PC off, not configured). */
     private var cloudRetryAt = 0L
 
+    /** Each new reply bumps this, so speech still being fetched for an older reply is dropped. */
+    @Volatile private var speechGen = 0
+    private val speechQueue = java.util.ArrayDeque<File>()
+    private var speechFetching = false
+
+    /**
+     * Speaks through the PC (MIYA's local voice, else ElevenLabs), one sentence group at a time:
+     * the first plays while the next is being made, so long replies start quickly. Falls back to
+     * the tablet's own voice if the PC can't be reached.
+     */
     private fun speak(text: String) {
         state = "speaking"
         player?.release(); player = null
+        val gen = ++speechGen
+        synchronized(speechQueue) { speechQueue.clear() }
         val clean = text.take(600)
-        if (prefs.getBoolean("cloudVoice", true) && System.currentTimeMillis() >= cloudRetryAt) {
-            Thread {
+        if (!prefs.getBoolean("cloudVoice", true) || System.currentTimeMillis() < cloudRetryAt) { speakLocal(clean); return }
+        val parts = speechChunks(clean)
+        speechFetching = true
+        Thread {
+            for ((i, part) in parts.withIndex()) {
+                if (gen != speechGen) return@Thread
+                val f = File(cacheDir, "ghost-speech-$i.mp3")
                 val ok = try {
                     val c = Uplink.open(this, "/tts", 2000) {
-                        it.readTimeout = 15000; it.requestMethod = "POST"; it.doOutput = true
+                        it.readTimeout = 45000; it.requestMethod = "POST"; it.doOutput = true
                         it.setRequestProperty("Content-Type", "application/json")
                     }
-                    c.outputStream.use { it.write(org.json.JSONObject().put("text", clean).toString().toByteArray()) }
-                    if (c.responseCode == 200) { c.inputStream.use { i -> cloudFile.outputStream().use { i.copyTo(it) } }; true }
+                    c.outputStream.use { it.write(org.json.JSONObject().put("text", part).toString().toByteArray()) }
+                    if (c.responseCode == 200) { c.inputStream.use { inp -> f.outputStream().use { inp.copyTo(it) } }; true }
                     else { Log.i(TAG, "cloud voice unavailable: ${c.responseCode}"); false }
                 } catch (e: Exception) { Log.i(TAG, "cloud voice failed: ${e.message}"); false }
-                main.post {
-                    if (ok) play(cloudFile)
-                    else { cloudRetryAt = System.currentTimeMillis() + 5 * 60_000; speakLocal(clean) }
+                if (gen != speechGen) return@Thread
+                if (!ok) {
+                    val rest = parts.drop(i).joinToString(" ")
+                    main.post {
+                        if (gen != speechGen) return@post
+                        speechFetching = false
+                        cloudRetryAt = System.currentTimeMillis() + 5 * 60_000
+                        // Nothing played yet: say it all locally. Otherwise finish the rest locally after what's queued.
+                        if (i == 0) speakLocal(rest) else pendingLocal = rest
+                        pumpSpeech(gen)
+                    }
+                    return@Thread
                 }
-            }.start()
-            return
+                synchronized(speechQueue) { speechQueue.add(f) }
+                main.post { pumpSpeech(gen) }
+            }
+            main.post { if (gen == speechGen) { speechFetching = false; pumpSpeech(gen) } }
+        }.start()
+    }
+
+    private var pendingLocal: String? = null
+
+    /** Plays the next fetched part when nothing is playing; wakes listening again when all are done. */
+    private fun pumpSpeech(gen: Int) {
+        if (gen != speechGen || player != null) return
+        val next = synchronized(speechQueue) { speechQueue.poll() }
+        when {
+            next != null -> play(next) { pumpSpeech(gen) }
+            speechFetching -> {}  // the next part is still being made
+            pendingLocal != null -> { val t = pendingLocal!!; pendingLocal = null; speakLocal(t) }
+            else -> resumeWake()
         }
-        speakLocal(clean)
+    }
+
+    /** Splits text into sentence groups of up to ~160 characters (the first one short, to start fast). */
+    private fun speechChunks(text: String): List<String> {
+        val sentences = Regex("(?<=[.!?…])\\s+").split(text.trim()).filter { it.isNotBlank() }
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        for (s in sentences) {
+            val limit = if (out.isEmpty()) 90 else 160
+            if (cur.isNotEmpty() && cur.length + s.length + 1 > limit) { out += cur.toString(); cur.setLength(0) }
+            if (cur.isNotEmpty()) cur.append(' ')
+            cur.append(s)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out.ifEmpty { listOf(text) }
     }
 
     private fun speakLocal(text: String) {
@@ -476,22 +531,23 @@ class GhostService : Service() {
         if (r != TextToSpeech.SUCCESS) { Log.w(TAG, "synthesizeToFile=$r"); resumeWake() }
     }
 
-    private fun play(f: File) {
+    private fun play(f: File, then: (() -> Unit)? = null) {
+        val done = then ?: { resumeWake() }
         try {
             player = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 setDataSource(f.path)
-                setOnCompletionListener { it.release(); player = null; resumeWake() }
+                setOnCompletionListener { it.release(); player = null; done() }
                 setOnErrorListener { mp, what, extra ->
-                    Log.w(TAG, "playback error $what/$extra"); mp.release(); player = null; resumeWake(); true
+                    Log.w(TAG, "playback error $what/$extra"); mp.release(); player = null; done(); true
                 }
                 prepare()
                 start()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "playback failed: ${e.message}"); resumeWake()
+            Log.w(TAG, "playback failed: ${e.message}"); player = null; done()
         }
     }
 }

@@ -40,6 +40,30 @@ TTS_CACHE = pathlib.Path.home() / ".cache" / "ghostshell-tts"
 MAX_TTS_CHARS = 600
 
 
+LOCAL_VOICE = os.environ.get("GHOST_LOCAL_VOICE", "http://127.0.0.1:19420")
+
+
+def local_tts(text):
+    """MIYA's free local voice (miya_voice.py, Chatterbox). Returns MP3 bytes, or None if it is not running."""
+    if not LOCAL_VOICE:
+        return None
+    h = hashlib.sha256(("local|%s" % text).encode()).hexdigest()
+    cached = TTS_CACHE / (h + ".mp3")
+    if cached.is_file():
+        return cached.read_bytes()
+    try:
+        req = urllib.request.Request(LOCAL_VOICE + "/speak", data=json.dumps({"text": text}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            audio = r.read(10_000_000)
+    except Exception as e:
+        sys.stderr.write("local voice unavailable: %s\n" % e)
+        return None
+    TTS_CACHE.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(audio)
+    return audio
+
+
 def eleven_tts(text):
     """Returns MP3 bytes for text, from cache or ElevenLabs. Raises if not configured."""
     key = eleven_key.api_key()
@@ -161,7 +185,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
         except (ValueError, UnicodeError, AttributeError):
             return self.reply(400, {"error": "invalid_request"})
         try:
-            self.reply(200, eleven_tts(text), "audio/mpeg")
+            self.reply(200, local_tts(text) or eleven_tts(text), "audio/mpeg")
         except FileNotFoundError:
             self.reply(503, {"error": "tts_not_configured"})
         except Exception as e:

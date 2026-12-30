@@ -29,7 +29,9 @@ with 6 GB of RAM should work; MIYA needs about 1.5 GB of free memory.
 - **Voice ID** (CAM++) to unlock GhostShell's lock screen or to lock the tablet by voice.
 - **Notification access**: read and reply to messages, media controls, calendar and contacts, and
   spoken alerts from camera apps.
-- Optional **ElevenLabs** voice for GHOST's replies.
+- **Free local voice** (`server/miya_voice.py`): Chatterbox Turbo (MIT) speaks replies in any voice you own from a short
+  reference clip, on your PC's GPU (works on AMD via ROCm, see `server/rocm_fft_fix.py`). Optional **ElevenLabs** as a
+  fallback. The tablet fetches speech sentence by sentence, so long replies start quickly.
 
 ## How it fits together
 
@@ -39,7 +41,7 @@ Tablet (GhostShell APK)                         Your PC
   wake word, voice ID, face ID (ONNX Runtime)  ──►    /v1/chat/completions ─► llama-server (GHOST)
   camera, tools, reminders                            /tool    web · weather · page
                                                       /vision  Qwen2.5-VL, started on demand
-                                                      /tts     ElevenLabs (optional)
+                                                      /tts     local voice (miya_voice.py), else ElevenLabs
 ```
 
 The PC side is optional. Without it, MIYA still works: wake word, tools, reminders, memory, face

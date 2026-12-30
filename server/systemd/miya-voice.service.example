@@ -1,0 +1,21 @@
+# Free local voice for MIYA (Chatterbox Turbo). Copy to ~/.config/systemd/user/, fix the paths, then:
+#   systemctl --user enable --now miya-voice
+# Setup: uv venv --python 3.11 ~/ghost-voice/chatterbox-env
+#        uv pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/rocm6.2.4   (or the CUDA/CPU index)
+#        uv pip install chatterbox-tts==0.1.7 "setuptools<81"
+# Put a 10-40 s reference recording of the voice at ~/ghost-voice/miya/miya_reference_all.wav
+# (a voice you own or designed; never a real person's voice without consent).
+[Unit]
+Description=MIYA local voice (Chatterbox Turbo) for GhostShell
+After=network.target
+
+[Service]
+# Only for RX 6700/6750 XT class AMD cards (gfx1031); remove for other GPUs.
+Environment=HSA_OVERRIDE_GFX_VERSION=10.3.0
+Environment=MIYA_VOICE_MODEL=turbo
+ExecStart=%h/ghost-voice/chatterbox-env/bin/python %h/ghostshell/server/miya_voice.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
