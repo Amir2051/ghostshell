@@ -25,8 +25,9 @@ import kotlin.math.sin
  * MIYA as a hologram standing on a light pad. She reacts to her state:
  * listening/hearing (ripples on the pad, mic glows), thinking (eyes up, dots orbit her head),
  * speaking (mouth moves, brighter), alert (red), sleep (eyes closed, dim; used on the lock screen).
- * Every 10 seconds she fades into a new shape and colour, and the background light follows the
- * colour (pref "avatarForm": "cycle", or one shape name to keep it).
+ * Pref "avatarForm": "live" (default) keeps her as the live hologram (breathing, head tilt, swaying
+ * hair, glancing eyes, lip movement) while her colour changes every 10 seconds; "cycle" also changes
+ * her shape every 10 seconds; one shape name keeps that shape and colour. A swipe up opens the app drawer.
  */
 class AuroraView(context: Context) : View(context) {
 
@@ -34,6 +35,7 @@ class AuroraView(context: Context) : View(context) {
 
     var state: () -> State = { State("idle", "MIYA", "") }
     var onOrbTap: (() -> Unit)? = null
+    var onSwipeUp: (() -> Unit)? = null
 
     companion object {
         val BG = Color.rgb(2, 10, 16)
@@ -133,8 +135,10 @@ class AuroraView(context: Context) : View(context) {
     }
     // Ghost (rebuilt each frame so the hem waves)
     private val ghost = Path()
+    // The live hologram's side locks of hair (rebuilt each frame so they sway)
+    private val lock = Path()
 
-    private var formName = "cycle"
+    private var formName = "live"
     private var formReadAt = 0L
 
     private var bodyShaderColor = 0
@@ -154,15 +158,16 @@ class AuroraView(context: Context) : View(context) {
         // Which shape and colours: change every PERIOD seconds, fading over FADE seconds.
         if (System.currentTimeMillis() - formReadAt > 1000) {
             formReadAt = System.currentTimeMillis()
-            formName = context.getSharedPreferences("ghost", Context.MODE_PRIVATE).getString("avatarForm", "cycle") ?: "cycle"
+            formName = context.getSharedPreferences("ghost", Context.MODE_PRIVATE).getString("avatarForm", "live") ?: "live"
         }
-        val cycling = formName !in FORMS && !reduceMotion
+        val cycling = formName !in FORMS && !reduceMotion        // colours change ("live" and "cycle")
+        val shapes = cycling && formName == "cycle"               // shapes change too
         val idx = if (cycling) (t / PERIOD).toInt() else 0
         val into = if (cycling) t - idx * PERIOD else FADE
         val p = if (idx == 0) 1f else (into / FADE).coerceIn(0f, 1f)
         val fixed = FORMS.indexOf(formName).coerceAtLeast(0)
-        val formNow = if (cycling) idx % FORMS.size else fixed
-        val formPrev = if (cycling) (idx + FORMS.size - 1) % FORMS.size else fixed
+        val formNow = if (shapes) idx % FORMS.size else fixed
+        val formPrev = if (shapes) (idx + FORMS.size - 1) % FORMS.size else fixed
         fun pal(i: Int) = PALETTES[(i + i / PALETTES.size) % PALETTES.size]
         val palNow = if (cycling) pal(idx) else PALETTES[0]
         val palPrev = if (cycling && idx > 0) pal(idx - 1) else palNow
@@ -285,6 +290,7 @@ class AuroraView(context: Context) : View(context) {
         }
 
         // Shape, and where its face sits: eye height, eye spread, mouth height, head centre for the thinking dots.
+        var tilted = false
         var eyeY = 118f; var eyeDx = 17f; var mouthY = 143f; var headY = 70f
         val sil: Path = when (form) {
             "orb" -> {
@@ -349,10 +355,27 @@ class AuroraView(context: Context) : View(context) {
                 eyeY = 122f; eyeDx = 13f; mouthY = 144f; headY = 100f
                 crystal
             }
-            else -> {  // "holo" and "cat": the hologram girl
-                if (form == "cat") part(ears, hairShader)
+            "holo" -> {  // the live hologram girl
+                // Breathing: shoulders rise and widen a little.
+                val br = 1f + 0.018f * sin(t * 1.75f)
+                c.save(); c.scale(br, br, 120f, 236f); part(shoulders); part(neck); c.restore()
+                // Head tilts slowly, leans in while hearing, and the rest of the face follows.
+                val tilt = 2.6f * sin(t * 1.05f) + 1.2f * sin(t * 0.37f + 1f) +
+                    (if (s == "hearing") 4f else 0f) + (if (s == "thinking") -3f else 0f)
+                c.save(); c.rotate(tilt, 120f, 168f); tilted = true
+                // Side locks of hair sway behind and beside the face.
+                val sw = 4.5f * sin(t * 1.6f); val sw2 = 4.5f * sin(t * 1.6f + 0.9f)
+                lock.reset()
+                lock.moveTo(80f, 104f); lock.quadTo(70f + sw * 0.5f, 140f, 72f + sw, 182f); lock.quadTo(86f + sw * 0.4f, 150f, 92f, 108f); lock.close()
+                lock.moveTo(160f, 104f); lock.quadTo(170f + sw2 * 0.5f, 140f, 168f + sw2, 182f); lock.quadTo(154f + sw2 * 0.4f, 150f, 148f, 108f); lock.close()
+                part(lock, hairShader)
+                part(head); part(hair, hairShader)
+                silhouette
+            }
+            else -> {  // "cat": the hologram girl with ears
+                part(ears, hairShader)
                 part(shoulders); part(neck); part(head); part(hair, hairShader)
-                if (form == "cat") silhouette.let { catSil } else silhouette
+                catSil
             }
         }
 
@@ -363,12 +386,22 @@ class AuroraView(context: Context) : View(context) {
         stroke.alpha = (70 * flick).toInt(); stroke.strokeWidth = 1.3f
         var y = 30f + (t * 6f) % 4f
         while (y < 236f) { c.drawLine(30f, y, 210f, y, stroke); y += 4f }
+        // A brighter band of light sweeps down through her every few seconds.
+        if (!sleep && !reduceMotion) {
+            val by = ((t / 3.2f) % 1f) * 250f - 10f
+            fill.shader = LinearGradient(0f, by - 9f, 0f, by + 9f,
+                intArrayOf(Color.TRANSPARENT, Color.argb(70, r, g, b), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            fill.alpha = 255
+            c.drawRect(30f, by - 9f, 210f, by + 9f, fill)
+            fill.shader = null
+        }
         c.restore()
 
         // Eyes: blink every few seconds; look up while thinking; closed while asleep.
         val thinking = s == "thinking"
-        val ex = if (thinking) 2f else 0f
-        val ey = if (thinking) -3f else 0f
+        val glance = form == "holo" && !thinking && !reduceMotion
+        val ex = if (thinking) 2f else if (glance) 2.8f * sin(t * 0.6f) * sin(t * 0.23f + 1f) else 0f
+        val ey = if (thinking) -3f else if (glance) 0.9f * sin(t * 0.41f) else 0f
         if (sleep) {
             stroke.color = FG; stroke.alpha = 200; stroke.strokeWidth = 1.8f
             for (cxE in floatArrayOf(120 - eyeDx, 120 + eyeDx)) c.drawLine(cxE - 7, eyeY + 1, cxE + 7, eyeY + 1, stroke)
@@ -429,6 +462,7 @@ class AuroraView(context: Context) : View(context) {
                 c.drawCircle(120 + cos(ang) * 70, headY + sin(ang) * 14, if (front) 3.6f else 2.6f, fill)
             }
         }
+        if (tilted) c.restore()
         c.restore()
         stroke.clearShadowLayer()
     }
@@ -440,11 +474,21 @@ class AuroraView(context: Context) : View(context) {
         fill.shader = null
     }
 
+    private var downX = 0f
+    private var downY = 0f
+    private var swiped = false
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val bh = boxHeight(); val bw = bh * BOX_W / BOX_H
-        val hit = e.x in boxLeft()..(boxLeft() + bw) && e.y in boxTop()..(boxTop() + bh)
-        if (!hit) return false
-        if (e.action == MotionEvent.ACTION_UP) { performClick(); onOrbTap?.invoke() }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; swiped = false }
+            MotionEvent.ACTION_MOVE -> if (!swiped && downY - e.y > 70 * d && abs(e.x - downX) < downY - e.y) {
+                swiped = true; onSwipeUp?.invoke()
+            }
+            MotionEvent.ACTION_UP -> if (!swiped && abs(e.y - downY) < 20 * d && abs(e.x - downX) < 20 * d) {
+                val bh = boxHeight(); val bw = bh * BOX_W / BOX_H
+                if (e.x in boxLeft()..(boxLeft() + bw) && e.y in boxTop()..(boxTop() + bh)) { performClick(); onOrbTap?.invoke() }
+            }
+        }
         return true
     }
 

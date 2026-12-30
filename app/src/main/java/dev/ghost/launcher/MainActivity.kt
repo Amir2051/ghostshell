@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private lateinit var kb: GhostKeyboard
     private lateinit var media: MediaPanel
     private lateinit var dockScroll: View
+    private lateinit var drawer: AppDrawer
     private var systemKbOnce = false
     private val useGhostKb get() = aurora && prefs.getBoolean("ghostKeyboard", true)
     private val kbOpen get() = aurora && ::kb.isInitialized && kb.visibility == View.VISIBLE
@@ -111,6 +112,8 @@ class MainActivity : Activity() {
             green = AuroraView.FG; dim = AuroraView.DIM; cyan = AuroraView.CYAN
             red = Color.rgb(255, 107, 129); amber = Color.rgb(255, 210, 122)
         }
+        if (!prefs.getBoolean("avatarLiveDefault", false))
+            prefs.edit().putBoolean("avatarLiveDefault", true).putString("avatarForm", "live").apply()
         buildUi()
         loadApps()
         boot()
@@ -164,12 +167,13 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         // Home pressed while already home: reset the prompt.
         input.setText("")
-        if (aurora) { toggleTerminal(false); hideKb(); media.hide() }
+        if (aurora) { toggleTerminal(false); hideKb(); media.hide(); drawer.close() }
         scrollDown()
     }
 
     @Deprecated("Launcher swallows back")
     override fun onBackPressed() {
+        if (aurora && ::drawer.isInitialized && drawer.isOpen) { drawer.close(); return }
         if (kbOpen) { hideKb(); return }
         input.setText("")
     }
@@ -340,6 +344,7 @@ class MainActivity : Activity() {
             onOrbTap = {
                 if (!GhostService.listenNow()) GhostService.start(this@MainActivity)
             }
+            onSwipeUp = { hideKb(); drawer.open() }
         }
         root.addView(auroraView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -511,6 +516,10 @@ class MainActivity : Activity() {
             bottomMargin = dp(26); leftMargin = dp(40); rightMargin = dp(40)
         })
 
+        // Every app, in a glass drawer that slides up over the home screen.
+        drawer = AppDrawer(this).apply { colorIcons = this@MainActivity.colorIcons }
+        root.addView(drawer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
         // Not shown in this theme but used by shared code.
         floating = FloatingAppsView(this)
         setContentView(root)
@@ -592,6 +601,24 @@ class MainActivity : Activity() {
     private fun refreshDock() {
         if (!aurora) return
         dock.removeAllViews()
+        // First cell: open the app drawer.
+        dock.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), 0, dp(8), 0)
+            isClickable = true
+            contentDescription = "All apps"
+            setOnClickListener { hideKb(); drawer.open() }
+            addView(GlyphView(this@MainActivity, "apps", cyan).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(55, 127, 233, 255)); setStroke(dp(1), Color.argb(170, 127, 233, 255))
+                }
+            }, LinearLayout.LayoutParams(dp(58), dp(58)))
+            addView(TextView(this@MainActivity).apply {
+                text = "All apps"; setTextColor(cyan); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 1; gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(72), WRAP_CONTENT).apply { topMargin = dp(5) })
+        })
         val pinned = apps.filter { it.pkg in favs }
         val list = (if (pinned.isEmpty()) apps.take(10) else pinned).take(14)
         for (app in list) {
@@ -811,13 +838,14 @@ class MainActivity : Activity() {
         val list = if (all || pinned.isEmpty()) apps else pinned
         floating.iconFilter = if (colorIcons) null else greenFilter
         floating.setItems(list.map { FloatingAppsView.Item(it.pkg, it.label, it.icon) })
+        if (aurora) drawer.setApps(apps.map { a -> AppDrawer.Entry(a.label, a.pkg, a.icon, { launch(a) }, { toggleFav(a) }) })
         refreshDock()
     }
 
     // ---------- commands ----------
 
     private val commands = setOf(
-        "help", "ls", "apps", "theme", "avatar", "aegis", "keyboard", "open", "run", "ask", "ai", "clear", "cls", "server",
+        "help", "ls", "apps", "drawer", "theme", "avatar", "aegis", "keyboard", "open", "run", "ask", "ai", "clear", "cls", "server",
         "sysinfo", "neofetch", "settings", "matrix", "reset", "pin", "unpin", "whoami", "date", "icons",
         "voice", "wake", "brain", "local", "lock", "float", "lockscreen", "listen", "say", "cloudvoice", "access", "voicelock", "voiceid", "reminders", "remind", "alarm", "timer", "camalerts", "memory", "notes", "todo", "face", "look"
     )
@@ -840,7 +868,7 @@ class MainActivity : Activity() {
         print("ghost@s9fe:~$ $line", cyan)
         // Aurora: commands show their output in the terminal; questions show in Miya's card.
         val first = line.split(Regex("\\s+"))[0].lowercase(Locale.US)
-        if (aurora && first in commands && first !in setOf("theme", "avatar", "listen", "lock", "lockscreen")) toggleTerminal(true)
+        if (aurora && first in commands && first !in setOf("theme", "avatar", "drawer", "listen", "lock", "lockscreen")) toggleTerminal(true)
         run(line)
         input.requestFocus()
     }
@@ -892,14 +920,19 @@ class MainActivity : Activity() {
                 }
                 else -> print("keyboard: ${if (useGhostKb) "ghost" else "system"} · usage: keyboard ghost | keyboard system", dim)
             }
+            "drawer" -> if (aurora) drawer.open()
             "avatar" -> {
                 val v = arg.lowercase(Locale.US).trim()
                 when {
-                    v == "cycle" || v in AuroraView.FORMS -> {
+                    v == "cycle" || v == "live" || v in AuroraView.FORMS -> {
                         prefs.edit().putString("avatarForm", v).apply()
-                        print(if (v == "cycle") "avatar: changes shape and colour every 10 seconds" else "avatar: fixed to $v", green)
+                        print(when (v) {
+                            "cycle" -> "avatar: changes shape and colour every 10 seconds"
+                            "live" -> "avatar: live hologram, colour changes every 10 seconds"
+                            else -> "avatar: fixed to $v"
+                        }, green)
                     }
-                    else -> print("avatar: ${prefs.getString("avatarForm", "cycle")} · usage: avatar cycle | avatar ${AuroraView.FORMS.joinToString("|")}", dim)
+                    else -> print("avatar: ${prefs.getString("avatarForm", "live")} · usage: avatar live | avatar cycle | avatar ${AuroraView.FORMS.joinToString("|")}", dim)
                 }
             }
             "theme" -> when (arg.lowercase(Locale.US)) {
@@ -1034,7 +1067,7 @@ class MainActivity : Activity() {
             "look [back] [question]" to "photo → faces + scene description",
             "face enroll <name> | list | forget <name> | who" to "on-device face recognition",
             "theme aurora|classic" to "switch the home screen look",
-            "avatar cycle|holo|orb|..." to "MIYA changes shape every 10 s, or keeps one shape",
+            "avatar live|cycle|holo|orb|..." to "live hologram (default), shape changes every 10 s, or one shape",
             "aegis status|tasks|task|approvals|report|new|kill" to "control AegisGraph on the PC (new/kill: confirm with 'aegis yes new|kill')",
             "keyboard ghost|system" to "GhostShell's glass keyboard, or the system one",
             "memory [forget <x>|clear]" to "what MIYA and GHOST remember about you",
@@ -1306,5 +1339,20 @@ class MainActivity : Activity() {
                 else { prefs.edit().putString("wakeModel", m).apply(); GhostService.restart(this); print("[+] wake word -> $m", dim) }
             }
         }
+    }
+}
+
+/** One neon glyph from [Glyphs], drawn centred (used for the dock's All-apps button). */
+private class GlyphView(context: android.content.Context, name: String, private val col: Int) : View(context) {
+    private val paths = Glyphs.get(name).orEmpty()
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; color = col; strokeWidth = 1.8f
+        strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height) * 0.55f / 32f
+        c.save(); c.translate(width / 2f - 16 * s, height / 2f - 16 * s); c.scale(s, s)
+        for (path in paths) c.drawPath(path, p)
+        c.restore()
     }
 }

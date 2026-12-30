@@ -11,7 +11,7 @@ with 6 GB of RAM should work; MIYA needs about 1.5 GB of free memory.
 
 ## What it does
 
-- **Aurora home screen**: frosted glass in cyan, a large clock, MIYA as an animated avatar that changes shape and colour every 10 seconds (hologram, orb, robot, ghost, cat, crystal; `avatar <shape>` keeps one) and
+- **Aurora home screen**: frosted glass in cyan, a large clock, MIYA as a live hologram (she breathes, tilts her head, her hair sways, her eyes glance around and her lips move as she speaks) whose colour changes every 10 seconds (`avatar cycle` also changes her shape: hologram, orb, robot, ghost, cat, crystal; `avatar <shape>` keeps one), an **Orbit drawer** with every app (swipe up or tap *All apps*), sorted into Comms, Media, Web, Tools, Games and Other with neon ring icons, and
   reacts to her state (listening, hearing, thinking, speaking), a dock of round app icons, a command
   bar and GhostShell's own frosted-glass keyboard (`keyboard system` switches to the normal one).
   `theme classic` switches to the original green terminal with floating apps.
