@@ -148,6 +148,7 @@ class HudLockView(context: Context) : View(context) {
         centreText(c, t, intro, auth, cx, cy, R)
 
         panels(c, w, h, t, intro, cx, cy, R)
+        operator(c, w, h, t, intro, cy, R)
         prompt(c, w, h, t, auth)
 
         postInvalidateOnAnimation()
@@ -210,6 +211,26 @@ class HudLockView(context: Context) : View(context) {
         }
         stroke.strokeWidth = width; stroke.color = color
         c.drawArc(oval, start, sweepDeg, false, stroke)
+    }
+
+    private val ringPath = android.graphics.Path()
+    private val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
+
+    /** Text running around a circle, turned by [deg] degrees; repeated to fill the whole ring. */
+    private fun codeRing(c: Canvas, cx: Float, cy: Float, r: Float, deg: Float, code: String, size: Float, color: Int) {
+        if (Color.alpha(color) == 0) return
+        codePaint.textSize = size; codePaint.color = color; codePaint.letterSpacing = 0.08f
+        codePaint.setShadowLayer(6 * d, 0f, 0f, a(CY, 120))
+        val circ = (2 * PI * r).toFloat()
+        val unit = codePaint.measureText(code)
+        val reps = max(1, (circ / unit).toInt())
+        var line = code.repeat(reps)
+        while (codePaint.measureText(line) < circ * 0.985f) line += " "
+        ringPath.reset(); ringPath.addCircle(cx, cy, r, android.graphics.Path.Direction.CW)
+        c.save(); c.rotate(deg % 360f, cx, cy)
+        c.drawTextOnPath(line, ringPath, 0f, size * 0.35f, codePaint)
+        c.restore()
+        codePaint.clearShadowLayer()
     }
 
     private fun reactor(c: Canvas, t: Float, spin: Float, intro: Float, auth: Float, cx: Float, cy: Float, R: Float) {
@@ -289,11 +310,9 @@ class HudLockView(context: Context) : View(context) {
             }
         }
 
-        // e. Dashed ring turning slowly.
-        val re = R * 0.82f
-        stroke.pathEffect = DashPathEffect(floatArrayOf(3 * d, 7 * d), spin * 20f * d)
-        arc(c, cx, cy, re, 0f, 360f * drawIn(0.6f), 2f * d, a(CY, 120))
-        stroke.pathEffect = null
+        // e. Rings of code turning in opposite directions.
+        codeRing(c, cx, cy, R * 0.815f, spin * 9f, codeText.CODE_IN, R * 0.050f, a(CY, (200 * drawIn(0.6f)).toInt()))
+        codeRing(c, cx, cy, R * 1.15f, -spin * 6f, codeText.CODE_OUT, R * 0.042f, a(CY, (150 * drawIn(0.4f)).toInt()))
 
         // f. Seconds arc.
         val rf = R * 0.76f
@@ -310,29 +329,46 @@ class HudLockView(context: Context) : View(context) {
 
     private fun centreText(c: Canvas, t: Float, intro: Float, auth: Float, cx: Float, cy: Float, R: Float) {
         val alpha = (255 * ((intro - 0.35f) / 0.65f).coerceIn(0f, 1f)).toInt()
-        val now = Date()
-        text.textAlign = Paint.Align.CENTER
-        // Status above the time.
-        text.typeface = mono; text.textSize = R * 0.075f; text.letterSpacing = 0.35f
-        val locked = if (auth > 0f) "AUTHENTICATING" else "SYSTEM LOCKED"
-        text.color = a(if (auth > 0f) AMBER else AMBER, alpha)
-        c.drawText(locked, cx + text.letterSpacing * text.textSize / 2, cy - R * 0.30f, text)
-        // Time.
-        text.typeface = thin; text.textSize = R * 0.44f; text.letterSpacing = 0.02f
-        text.color = a(FG, alpha)
-        text.setShadowLayer(14 * d, 0f, 0f, a(CY, 150))
-        c.drawText(clockFmt.format(now), cx, cy + R * 0.15f, text)
-        text.clearShadowLayer()
-        // Date.
-        text.typeface = light; text.textSize = R * 0.075f; text.letterSpacing = 0.12f
-        text.color = a(DIM, alpha)
-        c.drawText(dateFmt.format(now).uppercase(Locale.getDefault()), cx, cy + R * 0.33f, text)
-        // Tap hint for voice ID.
-        if (voiceEnrolled) {
-            text.typeface = mono; text.textSize = R * 0.058f; text.letterSpacing = 0.2f
-            text.color = a(CY, (alpha * (0.55f + 0.45f * abs(sin(t * 1.6f)))).toInt())
-            c.drawText("TAP CORE · VOICE ID", cx, cy + R * 0.50f, text)
+        val pic = operatorPic
+        val anim = miya
+        val r = R * 0.66f
+        if (pic != null || anim != null) {
+            // The operator in the reactor core: a round portrait, framed on the face and shoulders.
+            clipPath.reset(); clipPath.addCircle(cx, cy, r, android.graphics.Path.Direction.CW)
+            c.save(); c.clipPath(clipPath)
+            if (pic != null) {
+                picPaint.alpha = alpha
+                val scale = (2 * r) / (pic.width * 0.86f)
+                val dw = pic.width * scale; val dh = pic.height * scale
+                val top = cy - r - dh * 0.06f
+                oval.set(cx - dw / 2, top, cx + dw / 2, top + dh)
+                c.drawBitmap(pic, null, oval, picPaint)
+            } else if (anim != null) {
+                // MIYA: her head and shoulders fill the core.
+                val dw = 2 * r * 1.05f
+                val dh = dw * anim.intrinsicHeight / anim.intrinsicWidth.coerceAtLeast(1)
+                val top = (cy - r * 0.92f).toInt()
+                anim.setBounds((cx - dw / 2).toInt(), top, (cx + dw / 2).toInt(), (top + dh).toInt())
+                anim.alpha = alpha
+                anim.draw(c)
+            }
+            val sy = cy - r + ((t * 0.3f) % 1f) * 2 * r
+            fill.shader = LinearGradient(0f, sy - 30 * d, 0f, sy, intArrayOf(Color.TRANSPARENT, a(if (auth > 0f) AMBER else CY, 80 * alpha / 255)), null, Shader.TileMode.CLAMP)
+            c.drawRect(cx - r, sy - 30 * d, cx + r, sy, fill); fill.shader = null
+            // Darken the rim so the portrait melts into the core.
+            fill.shader = RadialGradient(cx, cy, r, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, a(BG, 200 * alpha / 255)), floatArrayOf(0f, 0.78f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, fill); fill.shader = null
+            c.restore()
         }
+        // Callsign tag at the bottom of the core.
+        text.textAlign = Paint.Align.CENTER; text.typeface = mono; text.textSize = R * 0.06f; text.letterSpacing = 0.35f
+        val tag = if (auth > 0f) "AUTHENTICATING" else if (callsign.isEmpty()) "MIYA · ONLINE" else "OPERATOR · $callsign"
+        val tw = text.measureText(tag) + 24 * d
+        fill.color = a(BG, 210 * alpha / 255); oval.set(cx - tw / 2, cy + r * 0.80f, cx + tw / 2, cy + r * 0.80f + R * 0.11f)
+        c.drawRoundRect(oval, 6 * d, 6 * d, fill)
+        stroke.color = a(if (auth > 0f) AMBER else CY, 180 * alpha / 255); stroke.strokeWidth = 1f * d; c.drawRoundRect(oval, 6 * d, 6 * d, stroke)
+        text.color = a(if (auth > 0f) AMBER else CY, alpha)
+        c.drawText(tag, cx + text.letterSpacing * text.textSize / 2, oval.centerY() + text.textSize * 0.35f, text)
         text.letterSpacing = 0f
     }
 
@@ -435,9 +471,76 @@ class HudLockView(context: Context) : View(context) {
         }
     }
 
+    // ---------------------------------------------------------------- operator ID card
+    /** The owner's anime avatar (assets/operator/rz.webp) as an operator ID card, bottom left. */
+    /**
+     * Who the lock screen shows in the reactor core. By default MIYA (her live anime loop); anyone can
+     * set their own picture ("change my lock screen picture") and callsign ("set my callsign to Neo").
+     */
+    private val callsign: String =
+        context.getSharedPreferences("ghost", Context.MODE_PRIVATE).getString("lockCallsign", "")!!.trim().uppercase(Locale.getDefault())
+    private val who = callsign.ifEmpty { "MIYA" }
+    private val handle = who.lowercase(Locale.getDefault()).replace(Regex("[^a-z0-9]+"), "")
+    private val binary = who.take(3).map { Integer.toBinaryString(it.code).padStart(8, '0') }.joinToString(" ")
+    private val codeText = object {
+        val CODE_IN = "fn unlock(op: $who) { verify(voice, face)?; grant(ROOT); }  0x7F3A  "
+        val CODE_OUT = "sudo ./ghost --operator=$who --mode=secure  |  while(true){ scan(perimeter); }  |  " +
+            "import miya.core as ai  |  ssh $handle@ghostshell -p 2222  |  $binary  |  "
+    }
+
+    /** The user's own picture, if they set one (filesDir/lock_avatar.jpg). */
+    private val operatorPic: android.graphics.Bitmap? by lazy {
+        val f = java.io.File(context.filesDir, "lock_avatar.jpg")
+        if (f.isFile) try { android.graphics.BitmapFactory.decodeFile(f.path) } catch (e: Exception) { null } else null
+    }
+
+    /** MIYA's live anime loop, used when there is no custom picture. */
+    private val miya: android.graphics.drawable.Drawable? by lazy {
+        if (operatorPic != null) null else try {
+            android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(context.assets, "anime/miya_idle.webp"))
+                .also { (it as? android.graphics.drawable.AnimatedImageDrawable)?.start() }
+        } catch (e: Exception) { null }
+    }
+    private val picPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val clipPath = android.graphics.Path()
+
+    /** Right edge of the operator card when it's drawn, else -1 (the sensor prompt moves beside it). */
+    private var operatorRight = -1f
+
+    private fun operator(c: Canvas, w: Float, h: Float, t: Float, intro: Float, cy: Float, R: Float) {
+        operatorRight = -1f
+        if (!portrait) return
+        val alpha = (255 * ((intro - 0.6f) / 0.4f).coerceIn(0f, 1f)).toInt()
+        if (alpha == 0) return
+        val pad = 32 * d
+        val panelsTop = cy + R * 1.55f
+        val top = panelsTop + min(170 * d, h * 0.80f - panelsTop) + 18 * d
+        val bottom = h - 22 * d
+        val right = w / 2 - 62 * d
+        if (bottom - top < 150 * d || right - pad < 220 * d) return
+        operatorRight = right
+        val locked = "SYSTEM LOCKED"
+        bracketBox(c, pad, top, right, bottom, locked, alpha)
+        val now = Date()
+        val mid = (pad + right) / 2
+        text.textAlign = Paint.Align.CENTER
+        text.typeface = thin; text.textSize = min((bottom - top) * 0.42f, (right - pad) * 0.30f); text.letterSpacing = 0.02f
+        text.color = a(FG, alpha); text.setShadowLayer(14 * d, 0f, 0f, a(CY, 150))
+        val ty = top + (bottom - top) * 0.62f
+        c.drawText(clockFmt.format(now), mid, ty, text); text.clearShadowLayer()
+        text.typeface = light; text.textSize = 13 * d; text.letterSpacing = 0.12f; text.color = a(DIM, alpha)
+        c.drawText(dateFmt.format(now).uppercase(Locale.getDefault()), mid, ty + 30 * d, text)
+        if (voiceEnrolled) {
+            text.typeface = mono; text.textSize = 10 * d; text.letterSpacing = 0.2f
+            text.color = a(CY, (alpha * (0.55f + 0.45f * abs(sin(t * 1.6f)))).toInt())
+            c.drawText("TAP CORE · VOICE ID", mid, ty + 52 * d, text)
+        }
+        text.letterSpacing = 0f
+    }
+
     // ---------------------------------------------------------------- prompt
     private fun prompt(c: Canvas, w: Float, h: Float, t: Float, auth: Float) {
-        val cx = w / 2
+        val cx = if (operatorRight > 0) (operatorRight + w) / 2 else w / 2
         val fy = h - 150 * d
         // Fingerprint glyph: concentric arcs with a scanning line.
         val pulse = 0.5f + 0.5f * sin(t * 2.6f)

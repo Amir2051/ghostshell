@@ -15,7 +15,10 @@ with 6 GB of RAM should work; MIYA needs about 1.5 GB of free memory.
   reacts to her state (listening, hearing, thinking, speaking), a dock of round app icons, a command
   bar and GhostShell's own frosted-glass keyboard (`keyboard system` switches to the normal one).
   `theme classic` switches to the original green terminal with floating apps.
-- **Lock screen**: an animated arc-reactor HUD (rings, radar sweep, power, systems and security panels), over Android's own lock (fingerprint, PIN, optional voice ID).
+- **Lock screen**: an animated arc-reactor HUD (rings, radar sweep, rings of scrolling code, power, systems and security panels), over Android's own lock (fingerprint, PIN, optional voice ID). MIYA's live avatar sits in the core by default; `change my lock screen picture` puts your own picture there, `set my callsign to Neo` names you on it (`reset my lock screen picture` / `reset my callsign` to undo).
+- **Pull-down HUD panel**: swipe down on the home screen for GhostShell's own quick settings: Wi-Fi, Bluetooth, airplane, rotate, do not disturb, lock, settings, a talk-to-MIYA tile, brightness and volume bars, and your latest notifications. Draw a circle with one finger to open the app menu.
+- **Hand gestures (experimental, off by default)**: `turn on hand gestures` watches the front camera only while the home screen is showing: open palm opens the app menu, a fist closes it. Runs on the tablet with Google's MediaPipe; no frames are saved or sent.
+- **Important alerts through Do Not Disturb**: prayer wake-ups, reminders and camera alerts play as alarms, so they're heard in Do Not Disturb; in total silence MIYA briefly switches it to alarms-only and restores it. `respect do not disturb` turns this off.
 - **Prayer wake-ups**: when [Muslim Pro](https://www.muslimpro.com) posts a prayer alert (or, as a backup, at times MIYA works out from the tablet's location), the screen turns on over the lock screen, MIYA calls you at alarm volume, the Makkah adhan plays, and she keeps calling, louder each time, until you say "I'm up" or tap the button. "Five more minutes" snoozes. `only wake me for fajr`, `turn off the adhan`, `prayer times`, `test the fajr wake-up`.
 - **Learns how you talk**, on the tablet only: listens harder for the words you use, picks the guess that sounds like you, remembers corrections ("no, I said …") and tells the assistant your style. `what have you learned about how I talk`, `forget how I talk`.
 - **Always-on wake word** with [openWakeWord](https://github.com/dscripka/openWakeWord), all on-device.
@@ -161,6 +164,7 @@ Type into the command bar, or just ask MIYA in plain words.
 | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | Apache 2.0 |
 | [Qwen2.5-VL-7B](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) (PC, optional) | Apache 2.0 |
 | Adhan recording, Great Mosque of Mecca, by Seyfula Islam ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm)), trimmed and normalised, in `app/src/main/assets/adhan` | CC BY 3.0 |
+| [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) and its gesture recognizer model, in `app/src/main/assets/gesture` | Apache 2.0 |
 
 Models are downloaded by the scripts and not included in this repository. The adhan and MIYA's avatar loops are included in `app/src/main/assets`.
 

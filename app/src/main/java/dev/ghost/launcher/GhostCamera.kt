@@ -31,6 +31,7 @@ object GhostCamera {
 
     /** Blocking (about 1.5 s): call from a background thread. [front] picks the selfie camera. */
     fun capture(ctx: Context, front: Boolean, maxSide: Int = 1280): Bitmap {
+        HandGesture.pause(20_000L)  // free the front camera for this photo
         if (!allowed(ctx)) throw IllegalStateException("camera permission not granted")
         val cm = ctx.getSystemService(CameraManager::class.java)
         val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK

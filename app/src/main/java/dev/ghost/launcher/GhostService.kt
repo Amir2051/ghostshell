@@ -140,10 +140,13 @@ class GhostService : Service() {
             return true
         }
 
-        /** Speak text in GHOST's voice (used by the `say` command). */
-        fun say(text: String): Boolean {
+        /**
+         * Speak text in GHOST's voice (used by the `say` command). [important] alerts (reminders, camera
+         * alerts, prayers) play on the alarm channel so they get through Do Not Disturb.
+         */
+        fun say(text: String, important: Boolean = false): Boolean {
             val svc = instance ?: return false
-            svc.main.post { svc.speak(text) }
+            svc.main.post { if (important) svc.breakThrough(60_000L); svc.speak(text) }
             return true
         }
     }
@@ -684,11 +687,65 @@ class GhostService : Service() {
         if (p == "Fajr") "Alhamdulillah. Good morning. May Allah accept your prayer." else "Great. May Allah accept your prayer."
     private fun giveUpLine(p: String) = "I'll stop calling now. I hope you caught $p."
 
+    // ---------- getting through Do Not Disturb ----------
+
+    private var dndRestore: Int? = null
+    private val dndBack = Runnable { restoreDnd() }
+
+    /**
+     * Makes the next speech an alarm (Do Not Disturb lets alarms through unless it's set to total silence).
+     * In total silence, switches to "alarms only" for [holdMs], then puts the user's setting back.
+     */
+    private fun breakThrough(holdMs: Long) {
+        if (!prefs.getBoolean("dndBypass", true)) return
+        alarmAudio = true
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            val am = getSystemService(AudioManager::class.java)
+            if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE) {
+                val listener = GhostNotifications.instance
+                if (listener != null) {
+                    if (dndRestore == null) dndRestore = NotificationManager.INTERRUPTION_FILTER_NONE
+                    listener.requestInterruptionFilter(android.service.notification.NotificationListenerService.INTERRUPTION_FILTER_ALARMS)
+                    Log.i(TAG, "total silence: alarms allowed for ${holdMs / 1000}s")
+                }
+            }
+            // A muted alarm volume would make the alert silent anyway.
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (am.getStreamVolume(AudioManager.STREAM_ALARM) < max / 2 && wakingFor == null) {
+                if (savedAlarmVol < 0) savedAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, max / 2, 0)
+                main.postDelayed({
+                    if (wakingFor == null && savedAlarmVol >= 0) {
+                        try { am.setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVol, 0) } catch (_: Exception) {}
+                        savedAlarmVol = -1
+                    }
+                }, holdMs)
+            }
+        } catch (e: Exception) { Log.w(TAG, "dnd bypass failed", e) }
+        main.removeCallbacks(dndBack)
+        main.postDelayed(dndBack, holdMs)
+    }
+
+    private fun restoreDnd() {
+        if (wakingFor != null) { main.postDelayed(dndBack, 60_000L); return }
+        val back = dndRestore ?: return
+        dndRestore = null
+        try {
+            GhostNotifications.instance?.requestInterruptionFilter(
+                if (back == NotificationManager.INTERRUPTION_FILTER_NONE)
+                    android.service.notification.NotificationListenerService.INTERRUPTION_FILTER_NONE
+                else android.service.notification.NotificationListenerService.INTERRUPTION_FILTER_ALL)
+            Log.i(TAG, "do not disturb restored")
+        } catch (e: Exception) { Log.w(TAG, "dnd restore failed", e) }
+    }
+
     private fun startWakeUp(prayer: String) {
         if (wakingFor != null) return
         Log.i(TAG, "prayer wake-up: $prayer")
         wakingFor = prayer; wakeAttempt = 0; wakeStarted = System.currentTimeMillis()
         heardOtherAudio = false
+        breakThrough(60_000L)
         alarmAudio = true
         wakeLock = getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ghost:prayer").apply { acquire(40 * 60_000L) }

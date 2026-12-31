@@ -2,6 +2,7 @@ package dev.ghost.launcher
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.PointF
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -27,7 +28,7 @@ import kotlin.math.sin
  * speaking (mouth moves, brighter), alert (red), sleep (eyes closed, dim; used on the lock screen).
  * Pref "avatarForm": "live" (default) keeps her as the live hologram (breathing, head tilt, swaying
  * hair, glancing eyes, lip movement) while her colour changes every 10 seconds; "cycle" also changes
- * her shape every 10 seconds; one shape name keeps that shape and colour. A swipe up opens the app drawer.
+ * her shape every 10 seconds; one shape name keeps that shape and colour. A swipe down opens the HUD panel; drawing a circle opens the app drawer.
  */
 class AuroraView(context: Context) : View(context) {
 
@@ -35,7 +36,11 @@ class AuroraView(context: Context) : View(context) {
 
     var state: () -> State = { State("idle", "MIYA", "") }
     var onOrbTap: (() -> Unit)? = null
-    var onSwipeUp: (() -> Unit)? = null
+    /** Swipe down anywhere: GhostShell's HUD pull-down panel. */
+    var onSwipeDown: (() -> Unit)? = null
+    /** Draw a circle with one finger: the app drawer. */
+    var onCircle: (() -> Unit)? = null
+    private val trail = ArrayList<PointF>()
 
     companion object {
         val BG = Color.rgb(2, 10, 16)
@@ -496,16 +501,43 @@ class AuroraView(context: Context) : View(context) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; swiped = false }
-            MotionEvent.ACTION_MOVE -> if (!swiped && downY - e.y > 70 * d && abs(e.x - downX) < downY - e.y) {
-                swiped = true; onSwipeUp?.invoke()
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; swiped = false; trail.clear(); trail.add(PointF(e.x, e.y)) }
+            MotionEvent.ACTION_MOVE -> {
+                trail.add(PointF(e.x, e.y))
+                // A straight, quick drag down (a circle wanders sideways, so it doesn't count).
+                if (!swiped && e.y - downY > 110 * d && abs(e.x - downX) < (e.y - downY) * 0.45f &&
+                    trail.all { abs(it.x - downX) < (e.y - downY) * 0.5f + 30 * d } && e.eventTime - e.downTime < 900) {
+                    swiped = true; onSwipeDown?.invoke()
+                }
             }
-            MotionEvent.ACTION_UP -> if (!swiped && abs(e.y - downY) < 20 * d && abs(e.x - downX) < 20 * d) {
+            MotionEvent.ACTION_UP -> if (!swiped && isCircle()) { onCircle?.invoke() }
+            else if (!swiped && abs(e.y - downY) < 20 * d && abs(e.x - downX) < 20 * d) {
                 val bh = boxHeight(); val bw = bh * BOX_W / BOX_H
                 if (e.x in boxLeft()..(boxLeft() + bw) && e.y in boxTop()..(boxTop() + bh)) { performClick(); onOrbTap?.invoke() }
             }
         }
         return true
+    }
+
+    /** True when the finger's path went most of the way round a loop of reasonable size and came back near its start. */
+    private fun isCircle(): Boolean {
+        if (trail.size < 12) return false
+        val cx = trail.map { it.x }.average().toFloat(); val cy = trail.map { it.y }.average().toFloat()
+        val radii = trail.map { kotlin.math.hypot(it.x - cx, it.y - cy) }
+        val r = radii.average().toFloat()
+        if (r < 45 * d || r > 400 * d) return false
+        // Roughly round: most points near the average radius.
+        if (radii.count { abs(it - r) < r * 0.45f } < trail.size * 0.75f) return false
+        var swept = 0.0
+        for (i in 1 until trail.size) {
+            val a0 = kotlin.math.atan2((trail[i - 1].y - cy).toDouble(), (trail[i - 1].x - cx).toDouble())
+            val a1 = kotlin.math.atan2((trail[i].y - cy).toDouble(), (trail[i].x - cx).toDouble())
+            var da = a1 - a0
+            if (da > Math.PI) da -= 2 * Math.PI
+            if (da < -Math.PI) da += 2 * Math.PI
+            swept += da
+        }
+        return abs(Math.toDegrees(swept)) >= 290
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }

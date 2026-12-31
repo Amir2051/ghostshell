@@ -77,7 +77,7 @@ object PrayerAlarm {
         if (System.currentTimeMillis() - p.getLong(key, 0L) < 40 * 60_000L) return
         p.edit().putLong(key, System.currentTimeMillis()).apply()
         if (name !in wakeFor(ctx)) {
-            GhostService.say("It's time for $name.")
+            GhostService.say("It's time for $name.", important = true)
             return
         }
         GhostBrain.ui?.onStart("prayer", "$name ($from)", true)

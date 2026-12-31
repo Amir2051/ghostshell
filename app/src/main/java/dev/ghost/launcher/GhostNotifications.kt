@@ -130,7 +130,7 @@ class GhostNotifications : NotificationListenerService() {
             GhostBrain.ui?.onStart("camera", n.title, true)
             GhostBrain.ui?.onDone("camera alert: ${n.title} ${n.text}".trim(), "camera", 0.0, true)
             GhostService.alert()
-            GhostService.say("Camera alert. ${n.text.ifEmpty { n.title }}")
+            GhostService.say("Camera alert. ${n.text.ifEmpty { n.title }}", important = true)
         }
     }
 

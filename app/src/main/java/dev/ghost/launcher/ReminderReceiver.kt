@@ -49,7 +49,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         GhostBrain.ui?.onStart("reminder", text, true)
         GhostBrain.ui?.onDone("reminder: $text", "reminder", 0.0, true)
-        GhostService.say("Reminder. Time to $text.")
+        GhostService.say("Reminder. Time to $text.", important = true)
     }
 
     companion object {

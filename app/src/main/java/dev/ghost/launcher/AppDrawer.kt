@@ -386,6 +386,19 @@ object Glyphs {
         "news" to listOf("R6 8 20 16 2", "M10 12h6v5h-6zM19 12h3M19 15h3M10 20h12"),
         "heart" to listOf("M16 25C10 21 6 17.5 6 13a5 5 0 0 1 10-1a5 5 0 0 1 10 1c0 4.5-4 8-10 12z"),
         "apps" to listOf("R7 7 7 7 2", "R18 7 7 7 2", "R7 18 7 7 2", "R18 18 7 7 2"),
+        // HUD panel controls
+        "wifi" to listOf("M5 13a15 15 0 0 1 22 0", "M9.5 17.5a9 9 0 0 1 13 0", "M13.5 21.5a3.5 3.5 0 0 1 5 0", "C16 25.5 1.3"),
+        "bt" to listOf("M10 11l12 10-6 5V6l6 5-12 10"),
+        "plane" to listOf("M16 4.5c1.2 0 2 1 2 2.5V13l9 5v3l-9-2.5V24l3 2v2l-5-1.2-5 1.2v-2l3-2v-5.5L5 21v-3l9-5V7c0-1.5.8-2.5 2-2.5z"),
+        "torch" to listOf("M11 5h10v4l-3 5v13h-4V14l-3-5z", "M16 17v3"),
+        "rotate" to listOf("M24 13a9 9 0 0 0-15.5-3.5", "M8 5.5v4.5h4.5", "M8 19a9 9 0 0 0 15.5 3.5", "M24 26.5V22h-4.5"),
+        "moon" to listOf("M20 5.5a10.5 10.5 0 1 0 6.5 15.5a8.5 8.5 0 0 1-6.5-15.5z"),
+        "gear" to listOf("C16 16 4", "M16 5v4M16 23v4M5 16h4M23 16h4M8.2 8.2l2.8 2.8M21 21l2.8 2.8M8.2 23.8l2.8-2.8M21 11l2.8-2.8"),
+        "sun" to listOf("C16 16 5", "M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2 2M22.5 22.5l2 2M7.5 24.5l2-2M22.5 9.5l2-2"),
+        "vol" to listOf("M6 13h5l6-5v16l-6-5H6z", "M21 12a5 5 0 0 1 0 8", "M24 9a9 9 0 0 1 0 14"),
+        "lock" to listOf("R8 14 16 12 2", "M11 14v-3a5 5 0 0 1 10 0v3", "M16 19v3"),
+        "mic" to listOf("R12 5 8 14 4", "M8 15a8 8 0 0 0 16 0", "M16 23v4M12 27h8"),
+        "bell" to listOf("M10 22v-7a6 6 0 0 1 12 0v7l2 2H8z", "M14 26.5a2 2 0 0 0 4 0"),
     )
     private val cache = HashMap<String, List<Path>>()
 

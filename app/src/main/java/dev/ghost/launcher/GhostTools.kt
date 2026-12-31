@@ -41,68 +41,21 @@ object GhostTools {
 
     /** Compact tool list for the system prompt: short, because the tablet reads it on every load. */
     const val PROMPT =
-        "\n\nTOOLS. To use one, reply with ONLY this and nothing else:\n" +
-            "<tool_call>{\"name\": \"TOOL\", \"arguments\": {...}}</tool_call>\n" +
-            "You then get a <tool_response>; use it to answer. One tool per reply. Never invent tool results. " +
-            "Use a tool whenever the user asks you to do something on the tablet or needs live info.\n" +
-            "act {\"cmd\"}: run a phone command written in plain English, e.g. \"remind me at 5pm to call mom\", " +
-            "\"set an alarm for 7am\", \"set a timer for 10 minutes\", \"text Sam on whatsapp saying hi\", " +
-            "\"pause music\", \"next song\", \"what's on my calendar today\", \"add a meeting tomorrow at 3\", " +
-            "\"call mom\", \"read my notifications\", \"mute alerts for 2 hours\", \"show camera\", \"lock the tablet\"\n" +
-            "open {\"app\", \"query\"}: open an app; with query, search inside it (YouTube, Maps, Play Store, Spotify, browser)\n" +
-            "browse {\"q\" or \"url\"}: show a web search or page on screen\n" +
-            "location {\"op\": \"where|near|directions|map\", \"what\"}: where the user is; places near them (what = a kind of " +
-            "place or food: pizza, cafe, pharmacy, supermarket, atm, gas station, hospital, hotel, park); directions or a map in Maps\n" +
-            "messages {\"kind\": \"chat|email|all\", \"from\", \"count\"}: recent chats (WhatsApp, SMS, Telegram…) and emails from notifications\n" +
-            "mail {\"from\", \"count\", \"unread\"}: read the email inbox\n" +
-            "device {}: battery, storage, memory, network, volume, brightness, do not disturb, time\n" +
-            "set {\"what\": \"flashlight|brightness|volume|dnd\", \"value\": \"on|off|0-100\"}\n" +
-            "settings {\"page\": \"wifi|bluetooth|display|sound|battery|apps|notifications|location|internet\"}\n" +
-            "memory {\"op\": \"remember|recall|forget|list\", \"text\"}: long-term facts about the user\n" +
-            "note {\"op\": \"add|list|done|clear\", \"list\": \"notes|todo\", \"text\"}\n" +
-            "web {\"q\"}: search the internet\n" +
-            "news {\"q\"}: latest news on a topic\n" +
-            "images {\"q\"} / videos {\"q\"}: search pictures or videos and put them on screen (always call it when asked to see some)\n" +
-            "weather {\"place\"}: weather now and the next days\n" +
-            "briefing {\"at\"}: morning briefing (weather, calendar, reminders, to-dos, news); with at=\"7:30\" or \"off\" it is spoken daily\n" +
-            "routine {\"op\": \"run|add|list|delete\", \"name\", \"steps\"}: run several steps at once (goodnight, good morning, focus, movie, or the user's own; steps separated by ;)\n" +
-            "reply {\"to\", \"text\", \"app\"}: answer a chat that notified the user; it asks for confirmation, then call reply {\"confirm\": true} only after the user says yes\n" +
-            "translate {\"text\", \"to\", \"last\": true}: translate text, or the latest chat/email with last\n" +
-            "calc {\"expr\"}: maths and percentages\n" +
-            "convert {\"amount\", \"from\", \"to\"}: units (km, mi, kg, lb, °C, °F, l, gal…) and currencies at today's rates\n" +
-            "read_text {\"camera\": \"back|front\"}: read a letter, label or sign held up to the camera\n" +
-            "play {\"query\", \"app\"}: play a song, artist, album or playlist (Spotify or YouTube Music)\n" +
-            "aegis {\"op\": \"status|start|tasks|task|approvals|report|new|kill\", \"task\", \"objective\"}: the user's AegisGraph " +
-            "security investigation system on the PC. new and kill ask for a yes first, then call again with \"confirm\": true. " +
-            "Approving actions and confirming scope are done only in the AegisGraph console\n" +
-            "fun {\"kind\": \"trivia|joke|story|word\", \"topic\"}: a quiz question (keep the answer secret until they guess), a joke, a bedtime story, word of the day\n" +
-            "page {\"url\"}: read a web page\n" +
-            "look {\"camera\": \"front|back\", \"question\"}: take a photo and see it; front faces the user. " +
-            "Also names people the user enrolled.\n" +
-            "RULES: You do NOT know the battery, storage, network, weather, news, the user's calendar, notes or " +
-            "memories unless a tool tells you. Never guess them: call the tool first. If the user asks you to " +
-            "do something, call the tool instead of saying you did it. When the user tells you a fact about " +
-            "themselves to keep, save it with memory.\n" +
-            "EXAMPLES:\n" +
-            "user: how much battery do I have\nassistant: <tool_call>{\"name\": \"device\", \"arguments\": {}}</tool_call>\n" +
-            "user: wake me at 6:30\nassistant: <tool_call>{\"name\": \"act\", \"arguments\": {\"cmd\": \"set an alarm for 6:30am\"}}</tool_call>\n" +
-            "user: turn on the torch\nassistant: <tool_call>{\"name\": \"set\", \"arguments\": {\"what\": \"flashlight\", \"value\": \"on\"}}</tool_call>\n" +
-            "user: remember my wifi password is on the fridge\nassistant: <tool_call>{\"name\": \"memory\", \"arguments\": {\"op\": \"remember\", \"text\": \"wifi password is on the fridge\"}}</tool_call>\n" +
-            "user: who is in front of me\nassistant: <tool_call>{\"name\": \"look\", \"arguments\": {\"camera\": \"front\", \"question\": \"who is there\"}}</tool_call>\n" +
-            "user: is it going to rain in Paris\nassistant: <tool_call>{\"name\": \"weather\", \"arguments\": {\"place\": \"Paris\"}}</tool_call>\n" +
-            "user: find a pharmacy near me\nassistant: <tool_call>{\"name\": \"location\", \"arguments\": {\"op\": \"near\", \"what\": \"pharmacy\"}}</tool_call>\n" +
-            "user: any new whatsapp messages\nassistant: <tool_call>{\"name\": \"messages\", \"arguments\": {\"kind\": \"chat\", \"from\": \"whatsapp\"}}</tool_call>\n" +
-            "user: show me pictures of red pandas\nassistant: <tool_call>{\"name\": \"images\", \"arguments\": {\"q\": \"red pandas\"}}</tool_call>\n" +
-            "user: show me videos of baby otters\nassistant: <tool_call>{\"name\": \"videos\", \"arguments\": {\"q\": \"baby otters\"}}</tool_call>\n" +
-            "user: good morning\nassistant: <tool_call>{\"name\": \"briefing\", \"arguments\": {}}</tool_call>\n" +
-            "user: goodnight miya\nassistant: <tool_call>{\"name\": \"routine\", \"arguments\": {\"op\": \"run\", \"name\": \"goodnight\"}}</tool_call>\n" +
-            "user: reply to Sam saying on my way\nassistant: <tool_call>{\"name\": \"reply\", \"arguments\": {\"to\": \"Sam\", \"text\": \"On my way\"}}</tool_call>\n" +
-            "user: how much is 50 dollars in euros\nassistant: <tool_call>{\"name\": \"convert\", \"arguments\": {\"amount\": 50, \"from\": \"USD\", \"to\": \"EUR\"}}</tool_call>\n" +
-            "user: what's aegis doing\nassistant: <tool_call>{\"name\": \"aegis\", \"arguments\": {\"op\": \"status\"}}</tool_call>\n" +
-            "user: read me the latest aegis report\nassistant: <tool_call>{\"name\": \"aegis\", \"arguments\": {\"op\": \"report\", \"task\": \"latest\"}}</tool_call>\n" +
-            "user: quiz me on history\nassistant: <tool_call>{\"name\": \"fun\", \"arguments\": {\"kind\": \"trivia\", \"topic\": \"history\"}}</tool_call>\n" +
-            "user: play Daft Punk\nassistant: <tool_call>{\"name\": \"play\", \"arguments\": {\"query\": \"Daft Punk\"}}</tool_call>\n" +
-            "user: play lofi music on youtube\nassistant: <tool_call>{\"name\": \"open\", \"arguments\": {\"app\": \"youtube\", \"query\": \"lofi music\"}}</tool_call>"
+        "\n\nTOOLS. To use one, reply with ONLY: <tool_call>{\"name\": \"TOOL\", \"arguments\": {...}}</tool_call> " +
+            "then answer from the <tool_response>. One tool per reply. Never guess live info (battery, weather, news, calendar, " +
+            "messages, notes, memories): call a tool. To do something, call the tool; never just say it's done.\n" +
+            "act{cmd}: plain-English phone command: reminders, alarms, timers, texts, calls, music controls, calendar, mute alerts, lock\n" +
+            "open{app,query} browse{q|url} page{url} web{q} news{q} images{q} videos{q} weather{place}\n" +
+            "location{op:where|near|directions|map, what} messages{kind:chat|email|all, from, count} mail{from,count,unread}\n" +
+            "device{} set{what:flashlight|brightness|volume|dnd, value} settings{page}\n" +
+            "memory{op:remember|recall|forget|list, text} note{op:add|list|done|clear, list:notes|todo, text}\n" +
+            "briefing{at} routine{op:run|add|list|delete, name, steps} play{query,app} fun{kind:trivia|joke|story|word, topic}\n" +
+            "reply{to,text,app} (then reply{confirm:true} only after the user says yes) translate{text,to,last}\n" +
+            "calc{expr} convert{amount,from,to} read_text{camera} look{camera:front|back, question}\n" +
+            "aegis{op:status|start|tasks|task|approvals|report|new|kill, task, objective} (new/kill need a yes, then confirm:true; approvals only in the console)\n" +
+            "Save facts the user tells you about themselves with memory.\n" +
+            "e.g. user: wake me at 6:30 -> <tool_call>{\"name\": \"act\", \"arguments\": {\"cmd\": \"set an alarm for 6:30am\"}}</tool_call>\n" +
+            "user: any new whatsapp messages -> <tool_call>{\"name\": \"messages\", \"arguments\": {\"kind\": \"chat\", \"from\": \"whatsapp\"}}</tool_call>"
 
     class Call(val name: String, val args: JSONObject)
 

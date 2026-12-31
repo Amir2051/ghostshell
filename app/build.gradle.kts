@@ -16,11 +16,12 @@ val ghostServer = (localProps.getProperty("ghost.server") ?: "").trim()
 val ghostKeystore = rootProject.file("keystore/ghostshell.keystore")
 
 android {
+    androidResources { noCompress += "task" }
     namespace = "dev.ghost.launcher"
     compileSdk = 34
     defaultConfig {
         applicationId = "dev.ghost.launcher"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 34
         versionCode = 2
         versionName = "2.0"
@@ -69,4 +70,6 @@ android {
 
 dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // Hand gestures at the front camera (open palm / closed fist), on-device.
+    implementation("com.google.mediapipe:tasks-vision:1.5.0")
 }

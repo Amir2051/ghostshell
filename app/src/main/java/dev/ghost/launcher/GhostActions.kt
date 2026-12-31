@@ -132,7 +132,7 @@ object GhostActions {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ GhostAdmin.lock(ctx) }, 1600)
             return "Locking down."
         }
-        return prayer(ctx, t) ?: speech(ctx, t) ?: mute(ctx, t) ?: reminders(ctx, t) ?: alarms(ctx, t) ?: messaging(ctx, t) ?: media(ctx, t)
+        return prayer(ctx, t) ?: speech(ctx, t) ?: dnd(ctx, t) ?: gestures(ctx, t) ?: lockFace(ctx, t) ?: mute(ctx, t) ?: reminders(ctx, t) ?: alarms(ctx, t) ?: messaging(ctx, t) ?: media(ctx, t)
             ?: calendar(ctx, t) ?: contacts(ctx, t) ?: notifications(ctx, t) ?: camera(ctx, t)
     }
 
@@ -181,6 +181,56 @@ object GhostActions {
             ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putString("prayerMethod", key).apply()
             PrayerAlarm.armNext(ctx)
             return "Using ${PrayerAlarm.method(ctx).label} for my backup prayer times."
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- do not disturb
+
+    /** Lock screen operator: your own picture and callsign, or MIYA by default. */
+    private fun lockFace(ctx: Context, t: String): String? {
+        val prefs = ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE)
+        if (Regex("^(change|set|pick|choose) (my |the )?lock ?screen (picture|photo|avatar|image)$").matches(t)) {
+            ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("pickLockAvatar", true))
+            return "Pick a picture. It will show in the middle of your lock screen."
+        }
+        if (Regex("^(reset|remove|clear) (my |the )?lock ?screen (picture|photo|avatar|image)$").matches(t)) {
+            java.io.File(ctx.filesDir, "lock_avatar.jpg").delete()
+            return "Done. MIYA is back on your lock screen."
+        }
+        Regex("^(?:set my callsign to|call me|my callsign is) (.{1,16}?)(?: on the lock ?screen)?$").find(t)?.let { m ->
+            val name = m.groupValues[1].trim()
+            prefs.edit().putString("lockCallsign", name).apply()
+            return "Your lock screen callsign is now ${name.uppercase()}."
+        }
+        if (Regex("^(reset|remove|clear) (my )?callsign$").matches(t)) {
+            prefs.edit().remove("lockCallsign").apply(); return "Callsign cleared. The lock screen shows MIYA."
+        }
+        return null
+    }
+
+    private fun gestures(ctx: Context, t: String): String? {
+        if (Regex("^(turn on|enable|start|use) (the )?(hand|camera|palm) gestures?$").matches(t)) {
+            if (!GhostCamera.allowed(ctx)) return "I need camera permission for hand gestures. Allow it in Settings first."
+            HandGesture.switch(ctx, true)
+            return "Hand gestures on. On the home screen, show me an open palm to open your apps, and a fist to close them."
+        }
+        if (Regex("^(turn off|disable|stop) (the )?(hand|camera|palm) gestures?$").matches(t)) {
+            HandGesture.switch(ctx, false); return "Hand gestures off. The camera is free."
+        }
+        return null
+    }
+
+    private fun dnd(ctx: Context, t: String): String? {
+        val p = ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE)
+        if (Regex("^(let|allow) (important |your )?alerts (through|past|bypass) (do not disturb|dnd)$|^(bypass|break through|override) (do not disturb|dnd)( for important alerts)?$").matches(t)) {
+            p.edit().putBoolean("dndBypass", true).apply()
+            return "Okay. Prayer wake-ups, reminders and camera alerts will get through Do Not Disturb."
+        }
+        if (Regex("^(respect|obey|follow|don'?t bypass|do not bypass|stop bypassing) (do not disturb|dnd)$").matches(t)) {
+            p.edit().putBoolean("dndBypass", false).apply()
+            return "Okay. When Do Not Disturb is on, I'll stay quiet."
         }
         return null
     }

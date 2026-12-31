@@ -19,6 +19,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
+import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -76,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var media: MediaPanel
     private lateinit var dockScroll: View
     private lateinit var drawer: AppDrawer
+    private lateinit var hud: HudPanel
     private var systemKbOnce = false
     private val useGhostKb get() = aurora && prefs.getBoolean("ghostKeyboard", true)
     private val kbOpen get() = aurora && ::kb.isInitialized && kb.visibility == View.VISIBLE
@@ -128,6 +130,12 @@ class MainActivity : Activity() {
         if (GhostBrain.ui === brainListener) GhostBrain.ui = null
     }
 
+    override fun onPause() {
+        super.onPause()
+        HandGesture.homeVisible = false
+        HandGesture.stop()
+    }
+
     override fun onResume() {
         super.onResume()
         matrix.running = prefs.getBoolean("matrix", true)
@@ -137,6 +145,13 @@ class MainActivity : Activity() {
         // Started (or restarted with the mic) while we're on screen, as Android requires.
         if (!GhostService.listening) GhostService.start(this)
         GhostBrain.warmRemote(this)
+        // Hand gestures at the camera, only while this home screen is showing.
+        if (aurora && ::drawer.isInitialized) {
+            HandGesture.onPalm = { if (!hud.isOpen) { hideKb(); drawer.open() } }
+            HandGesture.onFist = { if (hud.isOpen) hud.close() else if (drawer.isOpen) drawer.close() }
+            HandGesture.homeVisible = true
+            HandGesture.start(this)
+        }
         if (useGhostKb && ::input.isInitialized) {
             systemKbOnce = false
             input.showSoftInputOnFocus = false
@@ -167,14 +182,44 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (intent?.getBooleanExtra("pickLockAvatar", false) == true) { pickLockAvatar(); return }
         // Home pressed while already home: reset the prompt.
         input.setText("")
-        if (aurora) { toggleTerminal(false); hideKb(); media.hide(); drawer.close() }
+        if (aurora) { toggleTerminal(false); hideKb(); media.hide(); drawer.close(); if (::hud.isInitialized) hud.close() }
         scrollDown()
+    }
+
+    /** Lets the user choose their lock screen picture (shown in the reactor core instead of MIYA). */
+    private fun pickLockAvatar() {
+        val i = if (Build.VERSION.SDK_INT >= 33) Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+            else Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+        try { @Suppress("DEPRECATION") startActivityForResult(i, 4711) } catch (e: Exception) { Toast.makeText(this, "No photo picker", Toast.LENGTH_SHORT).show() }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 4711 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread {
+            try {
+                val src = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+                val bmp = android.graphics.ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                    val s = 900f / maxOf(info.size.width, info.size.height)
+                    if (s < 1f) dec.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
+                    dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+                java.io.File(filesDir, "lock_avatar.jpg").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                runOnUiThread { Toast.makeText(this, "Lock screen picture set", Toast.LENGTH_SHORT).show() }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "Couldn't use that picture", Toast.LENGTH_SHORT).show() }
+            }
+        }.start()
     }
 
     @Deprecated("Launcher swallows back")
     override fun onBackPressed() {
+        if (aurora && ::hud.isInitialized && hud.isOpen) { hud.close(); return }
         if (aurora && ::drawer.isInitialized && drawer.isOpen) { drawer.close(); return }
         if (kbOpen) { hideKb(); return }
         input.setText("")
@@ -346,7 +391,8 @@ class MainActivity : Activity() {
             onOrbTap = {
                 if (!GhostService.listenNow()) GhostService.start(this@MainActivity)
             }
-            onSwipeUp = { hideKb(); drawer.open() }
+            onSwipeDown = { hideKb(); hud.open() }
+            onCircle = { hideKb(); drawer.open() }
         }
         root.addView(auroraView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -521,6 +567,9 @@ class MainActivity : Activity() {
         // Every app, in a glass drawer that slides up over the home screen.
         drawer = AppDrawer(this).apply { colorIcons = this@MainActivity.colorIcons }
         root.addView(drawer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // GhostShell's own pull-down control panel (swipe down on the home screen).
+        hud = HudPanel(this)
+        root.addView(hud, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         // Not shown in this theme but used by shared code.
         floating = FloatingAppsView(this)
