@@ -170,49 +170,29 @@ class LockActivity : Activity() {
         setContentView(root)
     }
 
-    /** Aurora lock: same glass/orb look as the home screen, orb labelled LOCKED. */
-    private fun buildAurora() {
-        val root = FrameLayout(this)
-        matrix = MatrixView(this)
-        val voiceOk = VoiceId.enrolled(this)
-        root.addView(AuroraView(this).apply {
-            state = { AuroraView.State("sleep", "LOCKED",
-                if (voiceOk) "tap the orb for voice ID" else "fingerprint or swipe up") }
-            onOrbTap = { if (voiceOk && !GhostService.verifyNow()) voiceLine.text = "voice service not running" }
-        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    private var hud: HudLockView? = null
 
-        fun label(size: Float, color: Int) = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); gravity = Gravity.CENTER
+    /** Aurora theme: the animated HUD lock (HudLockView). */
+    private fun buildAurora() {
+        matrix = MatrixView(this)  // kept for shared code; not shown
+        val voiceOk = VoiceId.enrolled(this)
+        val view = HudLockView(this).apply {
+            voiceEnrolled = voiceOk
+            onCoreTap = { if (voiceOk && !GhostService.verifyNow()) message = "voice service not running" }
+            onSwipeUp = { authenticate() }
         }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), 0, dp(24), dp(48))
+        hud = view
+        // Labels the shared tick and voice ID code write to; the HUD draws what they say.
+        fun hidden() = TextView(this)
+        clock = hidden(); date = hidden(); info = hidden(); hint = hidden()
+        voiceLine = hidden().apply {
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { view.message = s?.toString().orEmpty() }
+            })
         }
-        // The background draws the clock; these stay for the shared tick code.
-        clock = label(1f, Color.TRANSPARENT); date = label(1f, Color.TRANSPARENT)
-        info = label(15f, AuroraView.DIM)
-        col.addView(info)
-        hint = label(15f, AuroraView.FG)
-        col.addView(hint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
-        voiceLine = label(15f, AuroraView.CYAN)
-        col.addView(voiceLine, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
-        col.addView(label(13f, AuroraView.DIM).apply {
-            text = "⌃  swipe up for PIN"
-            setPadding(dp(26), dp(10), dp(26), dp(10))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.argb(26, 127, 233, 255)); setStroke(dp(1), Color.argb(72, 127, 233, 255)); cornerRadius = dp(22).toFloat()
-            }
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(26) })
-        root.addView(col, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-        root.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> downY = e.y
-                MotionEvent.ACTION_UP -> if (downY - e.y > dp(120)) authenticate()
-            }
-            true
-        }
-        setContentView(root)
+        setContentView(view)
     }
 
     private fun hideBars() {
@@ -236,6 +216,8 @@ class LockActivity : Activity() {
             val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val charging = (bat?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
             val vox = if (GhostService.listening) "VOX listening" else "VOX off"
+            hud?.let { it.battery = level; it.charging = charging; it.voiceOn = GhostService.listening
+                it.brain = if (getSharedPreferences("ghost", MODE_PRIVATE).getBoolean("forceLocal", false)) "MIYA · TABLET" else "GHOST · PC" }
             info.text = if (aurora) "Battery $level%${if (charging) " ⚡" else ""}   ·   ${if (GhostService.listening) "voice on" else "voice off"}"
                 else "PWR $level%${if (charging) " ⚡" else ""}   ·   $vox"
             ui.postDelayed(this, 1000)
@@ -249,6 +231,7 @@ class LockActivity : Activity() {
     }
 
     fun authenticate() {
+        hud?.pulse()
         if (!km.isKeyguardLocked) { leave(); return }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = leave()

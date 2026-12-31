@@ -15,8 +15,9 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         when (i.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
-                Reminders.rescheduleAll(ctx); GhostSkills.armBriefing(ctx); return
+                Reminders.rescheduleAll(ctx); GhostSkills.armBriefing(ctx); PrayerAlarm.armNext(ctx); return
             }
+            PrayerAlarm.ACTION -> { PrayerAlarm.onBackup(ctx, i.getStringExtra("prayer").orEmpty().ifEmpty { return }); return }
             BRIEFING -> {
                 GhostSkills.armBriefing(ctx)
                 if (!GhostService.askAloud("Good morning! Give me my morning briefing.")) GhostService.start(ctx)
@@ -54,5 +55,12 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         const val CHANNEL = "ghost-reminders"
         const val BRIEFING = "dev.ghost.launcher.BRIEFING"
+    }
+}
+
+/** Test hook for adb only (needs the DUMP permission, which apps can't get): starts a prayer wake-up. */
+class PrayerTestReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        GhostService.wakeUp(ctx, i.getStringExtra("prayer") ?: "Fajr")
     }
 }

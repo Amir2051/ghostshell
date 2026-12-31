@@ -132,8 +132,68 @@ object GhostActions {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ GhostAdmin.lock(ctx) }, 1600)
             return "Locking down."
         }
-        return mute(ctx, t) ?: reminders(ctx, t) ?: alarms(ctx, t) ?: messaging(ctx, t) ?: media(ctx, t)
+        return prayer(ctx, t) ?: speech(ctx, t) ?: mute(ctx, t) ?: reminders(ctx, t) ?: alarms(ctx, t) ?: messaging(ctx, t) ?: media(ctx, t)
             ?: calendar(ctx, t) ?: contacts(ctx, t) ?: notifications(ctx, t) ?: camera(ctx, t)
+    }
+
+    // ---------------------------------------------------------------- prayer wake-ups
+
+    private fun prayer(ctx: Context, t: String): String? {
+        val names = PrayerAlarm.NAMES
+        fun named(s: String) = names.filter { Regex("\\b${it.lowercase()}\\b").containsMatchIn(s.replace("zuhr", "dhuhr").replace("duhr", "dhuhr").replace("ddhuhr", "dhuhr")) }.toSet()
+        if (Regex("^(what are |show |list |tell me )?(the |today'?s |my )?(prayer|salah|salat|namaz) times( today)?$").matches(t))
+            return PrayerAlarm.describe(ctx)
+        Regex("^(when is|what time is) (fajr|dhuhr|zuhr|asr|maghrib|isha)( today| tomorrow)?$").find(t)?.let { m ->
+            val n = named(m.groupValues[2]).firstOrNull() ?: return null
+            val tm = PrayerAlarm.times(ctx)?.firstOrNull { it.first == n } ?: return PrayerAlarm.describe(ctx)
+            return "$n is at about ${java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(tm.second)} by my estimate. Muslim Pro's alert will wake me for it."
+        }
+        if (Regex("^(turn off|stop|disable|cancel) (the |my |all )?prayer (wake ?ups?|alarms?|alerts?)$").matches(t)) {
+            PrayerAlarm.setEnabled(ctx, false); return "Prayer wake-ups are off."
+        }
+        if (Regex("^(turn on|start|enable) (the |my )?prayer (wake ?ups?|alarms?|alerts?)$").matches(t)) {
+            PrayerAlarm.setEnabled(ctx, true); return "Prayer wake-ups are on. I'll wake you until you say I'm up."
+        }
+        if (Regex("^(wake me( up)? for|only wake me( up)? for) (all|every|all the|all five) (prayers?|salah)$").matches(t)) {
+            PrayerAlarm.setWakeFor(ctx, names.toSet()); PrayerAlarm.setEnabled(ctx, true); return "I'll wake you for all five prayers."
+        }
+        Regex("^(only )?wake me( up)? (only )?for (.+)$").find(t)?.let { m ->
+            val set = named(m.groupValues[4]); if (set.isEmpty()) return null
+            PrayerAlarm.setWakeFor(ctx, set); PrayerAlarm.setEnabled(ctx, true)
+            return "Okay. I'll wake you for ${set.joinToString(" and ")}, and just announce the others."
+        }
+        if (Regex("^(turn off|stop|disable|no) (the )?(adhan|athan|azan)( in the wake ?ups?)?$").matches(t)) {
+            ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putBoolean("prayerAdhan", false).apply()
+            return "Okay, no adhan. I'll just call you."
+        }
+        if (Regex("^(turn on|play|enable) (the )?(adhan|athan|azan)( in the wake ?ups?)?$").matches(t)) {
+            ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putBoolean("prayerAdhan", true).apply()
+            return "The Makkah adhan will play after my first call."
+        }
+        Regex("^test (the )?(prayer|fajr|dhuhr|asr|maghrib|isha)( wake ?up| alarm)?$").find(t)?.let { m ->
+            val n = named(m.groupValues[2]).firstOrNull() ?: "Fajr"
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ GhostService.wakeUp(ctx, n) }, 4000)
+            return "Testing the $n wake-up in a few seconds. Say I'm up to stop it."
+        }
+        Regex("^(use |set )?(the )?prayer (method|calculation) (to )?(isna|mwl|muslim world league|egypt|egyptian|makkah|umm al qura|karachi)$").find(t)?.let { m ->
+            val key = when { m.groupValues[5].startsWith("muslim") -> "mwl"; m.groupValues[5].startsWith("egypt") -> "egypt"
+                m.groupValues[5].startsWith("umm") -> "makkah"; else -> m.groupValues[5] }
+            ctx.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putString("prayerMethod", key).apply()
+            PrayerAlarm.armNext(ctx)
+            return "Using ${PrayerAlarm.method(ctx).label} for my backup prayer times."
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- how you talk
+
+    private fun speech(ctx: Context, t: String): String? {
+        if (Regex("^(what have you learned|what did you learn|what do you know) about (how i talk|my speech|the way i talk|my voice)$|^speech profile$").matches(t))
+            return SpeechProfile.summary(ctx)
+        if (Regex("^(forget|erase|delete|reset|clear) (how i talk|my speech( profile)?|the way i talk|what you learned about how i talk)$").matches(t)) {
+            SpeechProfile.clear(ctx); return "Done. I've forgotten how you talk and I'll start learning again."
+        }
+        return null
     }
 
     // ---------------------------------------------------------------- muting alerts

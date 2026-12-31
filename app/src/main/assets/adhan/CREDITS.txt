@@ -1,0 +1,4 @@
+makkah.mp3 — "Adhan, Great Mosque of Mecca - Jan 21, 2013"
+Recorded by Seyfula Islam. Licence: CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+Source: https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm
+Changes: audio only (video removed), leading/trailing silence trimmed, loudness normalised, mono MP3.

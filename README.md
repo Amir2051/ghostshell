@@ -11,11 +11,13 @@ with 6 GB of RAM should work; MIYA needs about 1.5 GB of free memory.
 
 ## What it does
 
-- **Aurora home screen**: frosted glass in cyan, a large clock, MIYA as a live hologram (she breathes, tilts her head, her hair sways, her eyes glance around and her lips move as she speaks) whose colour changes every 10 seconds (`avatar cycle` also changes her shape: hologram, orb, robot, ghost, cat, crystal; `avatar <shape>` keeps one), an **Orbit drawer** with every app (swipe up or tap *All apps*), sorted into Comms, Media, Web, Tools, Games and Other with neon ring icons, and
+- **Aurora home screen**: frosted glass in cyan, a large clock, MIYA as a **live anime character** (idle, listening, thinking and talking loops; `avatar holo` brings back the hologram, which breathes, tilts her head, her hair sways, her eyes glance around and her lips move as she speaks) whose colour changes every 10 seconds (`avatar cycle` also changes her shape: hologram, orb, robot, ghost, cat, crystal; `avatar <shape>` keeps one), an **Orbit drawer** with every app (swipe up or tap *All apps*), sorted into Comms, Media, Web, Tools, Games and Other with neon ring icons, and
   reacts to her state (listening, hearing, thinking, speaking), a dock of round app icons, a command
   bar and GhostShell's own frosted-glass keyboard (`keyboard system` switches to the normal one).
   `theme classic` switches to the original green terminal with floating apps.
-- **Lock screen** in the same style, over Android's own lock (fingerprint, PIN, optional voice ID).
+- **Lock screen**: an animated arc-reactor HUD (rings, radar sweep, power, systems and security panels), over Android's own lock (fingerprint, PIN, optional voice ID).
+- **Prayer wake-ups**: when [Muslim Pro](https://www.muslimpro.com) posts a prayer alert (or, as a backup, at times MIYA works out from the tablet's location), the screen turns on over the lock screen, MIYA calls you at alarm volume, the Makkah adhan plays, and she keeps calling, louder each time, until you say "I'm up" or tap the button. "Five more minutes" snoozes. `only wake me for fajr`, `turn off the adhan`, `prayer times`, `test the fajr wake-up`.
+- **Learns how you talk**, on the tablet only: listens harder for the words you use, picks the guess that sounds like you, remembers corrections ("no, I said …") and tells the assistant your style. `what have you learned about how I talk`, `forget how I talk`.
 - **Always-on wake word** with [openWakeWord](https://github.com/dscripka/openWakeWord), all on-device.
 - **Tools** the assistants use on their own: open apps (and search inside YouTube, Maps, Play Store,
   Spotify), alarms, timers and reminders, battery, storage and network status, volume, brightness,
@@ -30,8 +32,10 @@ with 6 GB of RAM should work; MIYA needs about 1.5 GB of free memory.
 - **Notification access**: read and reply to messages, media controls, calendar and contacts, and
   spoken alerts from camera apps.
 - **Free local voice** (`server/miya_voice.py`): Chatterbox Turbo (MIT) speaks replies in any voice you own from a short
-  reference clip, on your PC's GPU (works on AMD via ROCm, see `server/rocm_fft_fix.py`). Optional **ElevenLabs** as a
-  fallback. The tablet fetches speech sentence by sentence, so long replies start quickly.
+  reference clip, on your PC's GPU (works on AMD via ROCm, see `server/rocm_fft_fix.py`), or **ElevenLabs** for the most
+  natural voice: put `eleven` in `~/.config/ghostshell/voice.order` to use ElevenLabs first, with the free voice taking over
+  if credits run out. The tablet fetches speech sentence by sentence, keeps short lines it has heard so they replay
+  instantly (even offline), and falls back to the most natural installed Android voice when the PC can't be reached.
 
 ## How it fits together
 
@@ -156,8 +160,9 @@ Type into the command bar, or just ask MIYA in plain words.
 | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | MIT |
 | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | Apache 2.0 |
 | [Qwen2.5-VL-7B](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) (PC, optional) | Apache 2.0 |
+| Adhan recording, Great Mosque of Mecca, by Seyfula Islam ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm)), trimmed and normalised, in `app/src/main/assets/adhan` | CC BY 3.0 |
 
-Models are downloaded by the scripts and not included in this repository.
+Models are downloaded by the scripts and not included in this repository. The adhan and MIYA's avatar loops are included in `app/src/main/assets`.
 
 ## License
 

@@ -138,7 +138,13 @@ class AuroraView(context: Context) : View(context) {
     // The live hologram's side locks of hair (rebuilt each frame so they sway)
     private val lock = Path()
 
-    private var formName = "live"
+    private var formName = "anime"
+    /** The live anime MIYA (assets/anime); used when avatarForm is "anime". */
+    private var animeOrNull: AnimeAvatar? = null
+    private val anime: AnimeAvatar get() = animeOrNull ?: AnimeAvatar(context, this).also { animeOrNull = it }
+
+    override fun verifyDrawable(who: android.graphics.drawable.Drawable) =
+        super.verifyDrawable(who) || animeOrNull?.owns(who) == true
     private var formReadAt = 0L
 
     private var bodyShaderColor = 0
@@ -158,9 +164,9 @@ class AuroraView(context: Context) : View(context) {
         // Which shape and colours: change every PERIOD seconds, fading over FADE seconds.
         if (System.currentTimeMillis() - formReadAt > 1000) {
             formReadAt = System.currentTimeMillis()
-            formName = context.getSharedPreferences("ghost", Context.MODE_PRIVATE).getString("avatarForm", "live") ?: "live"
+            formName = context.getSharedPreferences("ghost", Context.MODE_PRIVATE).getString("avatarForm", "anime") ?: "anime"
         }
-        val cycling = formName !in FORMS && !reduceMotion        // colours change ("live" and "cycle")
+        val cycling = formName !in FORMS && formName != "anime" && !reduceMotion        // colours change ("live" and "cycle")
         val shapes = cycling && formName == "cycle"               // shapes change too
         val idx = if (cycling) (t / PERIOD).toInt() else 0
         val into = if (cycling) t - idx * PERIOD else FADE
@@ -192,6 +198,15 @@ class AuroraView(context: Context) : View(context) {
         // MIYA.
         val bh = boxHeight(); val k = bh / BOX_H
         val left = boxLeft(); val top = boxTop()
+        if (formName == "anime" && anime.ready) {
+            // Live anime MIYA: a soft glow behind her, then the loop for her state.
+            val ah = bh * 1.38f; val aw = ah * anime.aspect
+            val acx = w / 2; val abot = top + bh + 6 * d
+            val glowCol = if (st.state == "alert") ALERT else col
+            blob(c, acx, abot - ah * 0.45f, ah * 0.62f, Color.argb(if (st.state == "sleep") 30 else 70, Color.red(glowCol), Color.green(glowCol), Color.blue(glowCol)))
+            anime.draw(c, st.state, (acx - aw / 2).toInt(), (abot - ah).toInt(), (acx + aw / 2).toInt(), abot.toInt(),
+                still = reduceMotion || st.state == "sleep")
+        } else {
         c.save()
         c.translate(left, top)
         c.scale(k, k)
@@ -204,6 +219,7 @@ class AuroraView(context: Context) : View(context) {
             c.restore()
         } else drawAvatar(c, st.state, t, FORMS[formNow], col, deep, padToo = true)
         c.restore()
+        }
 
         // Voice wave under the pad.
         val waveCol = if (st.state == "alert") ALERT else col

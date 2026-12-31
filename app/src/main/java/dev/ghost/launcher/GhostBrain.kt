@@ -78,7 +78,8 @@ object GhostBrain {
     fun systemPrompt(ctx: Context, local: Boolean): String {
         val facts = GhostTools.memories(ctx).takeLast(10).joinToString("") { "\n- " + it.take(120) }
         return (if (local) MIYA else GHOST) + STYLE + GhostTools.PROMPT +
-            (if (facts.isNotEmpty()) "\n\nWhat you remember about the user:$facts" else "")
+            (if (facts.isNotEmpty()) "\n\nWhat you remember about the user:$facts" else "") +
+            SpeechProfile.style(ctx)
     }
 
     private fun stamp() = "[" + SimpleDateFormat("EEE d MMM, h:mm a", Locale.US).format(Date()) + "] "

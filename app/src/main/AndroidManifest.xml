@@ -72,6 +72,16 @@
         </activity>
 
         <activity
+            android:name=".WakeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.ghost.launcher.wake"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <activity
             android:name=".LockActivity"
             android:exported="false"
             android:launchMode="singleTask"
@@ -91,6 +101,8 @@
                 android:value="Shows the user's custom lock screen when the screen turns off" />
         </service>
 
+        <receiver android:name=".PrayerTestReceiver" android:exported="true"
+            android:permission="android.permission.DUMP" />
         <receiver android:name=".ReminderReceiver" android:exported="false" android:directBootAware="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

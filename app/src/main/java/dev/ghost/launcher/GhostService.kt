@@ -121,6 +121,25 @@ class GhostService : Service() {
             return true
         }
 
+        /** The prayer MIYA is waking you for right now, or null. */
+        @Volatile var wakingFor: String? = null
+            private set
+
+        /** Starts a prayer wake-up: speaks, listens, repeats until you say "I'm up". */
+        fun wakeUp(ctx: Context, prayer: String) {
+            val svc = instance
+            if (svc != null) { svc.main.post { svc.startWakeUp(prayer) }; return }
+            start(ctx)
+            Handler(Looper.getMainLooper()).postDelayed({ instance?.let { s -> s.main.post { s.startWakeUp(prayer) } } }, 4000)
+        }
+
+        /** Ends the wake-up (the "I'm up" button). */
+        fun wakeDismiss(): Boolean {
+            val svc = instance ?: return false
+            svc.main.post { svc.finishWakeUp(true) }
+            return true
+        }
+
         /** Speak text in GHOST's voice (used by the `say` command). */
         fun say(text: String): Boolean {
             val svc = instance ?: return false
@@ -159,12 +178,24 @@ class GhostService : Service() {
         startAsForeground("starting…")
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF))
         Reminders.rescheduleAll(this)
-        tts = TextToSpeech(this) { st ->
+        val google = "com.google.android.tts"
+        val engine = try { packageManager.getPackageInfo(google, 0); google } catch (_: Exception) { null }
+        tts = TextToSpeech(this, { st ->
             ttsReady = st == TextToSpeech.SUCCESS
             tts?.apply {
                 language = Locale.US
-                setPitch(0.8f)
-                setSpeechRate(1.05f)
+                // Backup voice for when the PC can't be reached: the most natural female English
+                // voice installed that works offline, at a normal pitch and pace.
+                try {
+                    voices?.filter { it.locale.language == "en" && !it.isNetworkConnectionRequired &&
+                        !it.features.contains("notInstalled") }
+                        ?.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }
+                            .thenByDescending { it.locale.country == "US" }
+                            .thenByDescending { Regex("sfg|tpc|iob|female", RegexOption.IGNORE_CASE).containsMatchIn(it.name) })
+                        ?.firstOrNull()?.let { voice = it }
+                } catch (e: Exception) { Log.w(TAG, "voice pick failed", e) }
+                setPitch(1.0f)
+                setSpeechRate(1.0f)
                 // The engine only renders audio to a file; we play it ourselves from this
                 // foreground service so Android doesn't mute it as background playback.
                 setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -175,8 +206,10 @@ class GhostService : Service() {
                     }
                 })
             }
-        }
+        }, engine)
         startWake()
+        main.postDelayed({ prewarmWakeLines() }, 20_000)
+        PrayerAlarm.armNext(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -255,6 +288,11 @@ class GhostService : Service() {
     }
 
     private fun resumeWake() {
+        if (wakingFor != null && wakeAwaitReply) {
+            if (adhanNext) { adhanNext = false; playAdhan(); return }
+            wakeAwaitReply = false; listenForWakeReply(); return
+        }
+        if (wakingFor == null) alarmAudio = false
         if (wake != null && !listening) { wake?.start(); listening = true }
         state = if (listening) "listening" else "idle"
     }
@@ -364,8 +402,10 @@ class GhostService : Service() {
             else SpeechRecognizer.createSpeechRecognizer(this)).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle) {
-                    val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (text.isNullOrBlank()) resumeWake() else handle(text)
+                    val all = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    if (replyMode) { replyMode = false; onWakeReply(all); return }
+                    val text = SpeechProfile.pick(this@GhostService, all)
+                    if (text.isNullOrBlank()) resumeWake() else handle(SpeechProfile.heard(this@GhostService, text))
                 }
                 override fun onError(error: Int) {
                     Log.w(TAG, "speech error $error (onDevice=$onDevice)")
@@ -376,6 +416,7 @@ class GhostService : Service() {
                         main.post { listenForCommand() }
                         return
                     }
+                    if (replyMode) { replyMode = false; wakeNoReply(); return }
                     GhostBrain.ui?.onError("didn't catch that (speech error $error)", true)
                     speak(if (error == 7 || error == 6) "I didn't catch that." else "Speech recognition failed.")
                 }
@@ -391,6 +432,13 @@ class GhostService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                // Words learned from how you talk, so names and your usual phrases are heard right.
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val bias = if (replyMode) arrayListOf("I'm up", "I am up", "I'm awake", "five more minutes")
+                        else SpeechProfile.biasWords(this@GhostService)
+                    if (bias.isNotEmpty()) putExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, bias)
+                }
             })
         }
     }
@@ -459,20 +507,32 @@ class GhostService : Service() {
         val gen = ++speechGen
         synchronized(speechQueue) { speechQueue.clear() }
         val clean = text.take(600)
-        if (!prefs.getBoolean("cloudVoice", true) || System.currentTimeMillis() < cloudRetryAt) { speakLocal(clean); return }
         val parts = speechChunks(clean)
+        val offline = !prefs.getBoolean("cloudVoice", true) || System.currentTimeMillis() < cloudRetryAt
+        if (offline && !parts.all { voiceCache(it).isFile }) { speakLocal(clean); return }
         speechFetching = true
         Thread {
             for ((i, part) in parts.withIndex()) {
                 if (gen != speechGen) return@Thread
                 val f = File(cacheDir, "ghost-speech-$i.mp3")
+                val cached = voiceCache(part)
+                if (cached.isFile) {
+                    cached.copyTo(f, overwrite = true); cached.setLastModified(System.currentTimeMillis())
+                    synchronized(speechQueue) { speechQueue.add(f) }
+                    main.post { pumpSpeech(gen) }
+                    continue
+                }
                 val ok = try {
                     val c = Uplink.open(this, "/tts", 2000) {
                         it.readTimeout = 45000; it.requestMethod = "POST"; it.doOutput = true
                         it.setRequestProperty("Content-Type", "application/json")
                     }
                     c.outputStream.use { it.write(org.json.JSONObject().put("text", part).toString().toByteArray()) }
-                    if (c.responseCode == 200) { c.inputStream.use { inp -> f.outputStream().use { inp.copyTo(it) } }; true }
+                    if (c.responseCode == 200) {
+                        c.inputStream.use { inp -> f.outputStream().use { inp.copyTo(it) } }
+                        if (part.length <= 220) keepVoice(part, f)
+                        true
+                    }
                     else { Log.i(TAG, "cloud voice unavailable: ${c.responseCode}"); false }
                 } catch (e: Exception) { Log.i(TAG, "cloud voice failed: ${e.message}"); false }
                 if (gen != speechGen) return@Thread
@@ -536,7 +596,7 @@ class GhostService : Service() {
         try {
             player = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(if (alarmAudio) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 setDataSource(f.path)
                 setOnCompletionListener { it.release(); player = null; done() }
@@ -549,5 +609,188 @@ class GhostService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}"); player = null; done()
         }
+    }
+
+    // ---------- saved voice lines ----------
+
+    /** Short lines MIYA has said before are kept on the tablet: they replay instantly, in her real voice, even offline. */
+    private fun voiceCache(text: String): File {
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest(text.trim().lowercase(Locale.US).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(File(filesDir, "voice-cache"), "$h.mp3")
+    }
+
+    private fun keepVoice(text: String, f: File) {
+        try {
+            val dest = voiceCache(text); dest.parentFile?.mkdirs()
+            f.copyTo(dest, overwrite = true)
+            val all = dest.parentFile?.listFiles().orEmpty()
+            if (all.size > 400) all.sortedBy { it.lastModified() }.take(all.size - 400).forEach { it.delete() }
+        } catch (e: Exception) { Log.w(TAG, "voice cache: ${e.message}") }
+    }
+
+    /** Makes the wake-up lines ahead of time with the free local voice, so they never wait on the PC. */
+    private fun prewarmWakeLines() {
+        val lines = PrayerAlarm.NAMES.flatMap { p -> (1..4).map { wakeLine(p, it) } + doneLine(p) } + giveUpLine("Fajr")
+        // Bump when MIYA's voice changes: the saved lines are deleted and made again in the new voice.
+        val version = 2
+        val fresh = prefs.getInt("wakeLinesVersion", 0) < version
+        if (fresh) lines.forEach { voiceCache(it).delete() }
+        Thread {
+            for (line in lines) {
+                if (voiceCache(line).isFile) continue
+                try {
+                    val c = Uplink.open(this, "/tts", 2000) {
+                        it.readTimeout = 60000; it.requestMethod = "POST"; it.doOutput = true
+                        it.setRequestProperty("Content-Type", "application/json")
+                    }
+                    // Free voice only, except once after a voice change (then the relay's main voice).
+                    val req = org.json.JSONObject().put("text", line)
+                    if (!fresh) req.put("free", true)
+                    c.outputStream.use { it.write(req.toString().toByteArray()) }
+                    if (c.responseCode != 200) { Log.i(TAG, "prewarm stopped: ${c.responseCode}"); return@Thread }
+                    val tmp = File(cacheDir, "prewarm.mp3")
+                    c.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                    keepVoice(line, tmp)
+                } catch (e: Exception) { Log.i(TAG, "prewarm stopped: ${e.message}"); return@Thread }
+            }
+            prefs.edit().putInt("wakeLinesVersion", version).apply()
+            Log.i(TAG, "wake lines ready")
+        }.start()
+    }
+
+    // ---------- prayer wake-up ----------
+
+    /** Play speech on the alarm stream (loud, through Do Not Disturb) during a wake-up. */
+    private var alarmAudio = false
+    private var wakeAwaitReply = false
+    private var replyMode = false
+    private var wakeAttempt = 0
+    /** Play the adhan once, right after MIYA's first call (skipped if Muslim Pro already played one). */
+    private var adhanNext = false
+    private var heardOtherAudio = false
+    private var wakeStarted = 0L
+    private var savedAlarmVol = -1
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private val wakeStep = Runnable { wakeSpeak() }
+
+    private fun wakeLine(p: String, n: Int) = when (n) {
+        1 -> "Assalamu alaikum. It's time for $p. Time to wake up. Say, I'm up, when you're awake."
+        2 -> if (p == "Fajr") "Wake up, it's Fajr. Prayer is better than sleep. Say, I'm up." else "It's $p time. Please get up and pray. Say, I'm up."
+        3 -> "Hey, it's still $p time. Come on, get up. Tell me, I'm up."
+        else -> "Wake up! $p is waiting. I'll keep calling you until you say, I'm up."
+    }
+    private fun doneLine(p: String) =
+        if (p == "Fajr") "Alhamdulillah. Good morning. May Allah accept your prayer." else "Great. May Allah accept your prayer."
+    private fun giveUpLine(p: String) = "I'll stop calling now. I hope you caught $p."
+
+    private fun startWakeUp(prayer: String) {
+        if (wakingFor != null) return
+        Log.i(TAG, "prayer wake-up: $prayer")
+        wakingFor = prayer; wakeAttempt = 0; wakeStarted = System.currentTimeMillis()
+        heardOtherAudio = false
+        alarmAudio = true
+        wakeLock = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ghost:prayer").apply { acquire(40 * 60_000L) }
+        val am = getSystemService(AudioManager::class.java)
+        savedAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        try {
+            startActivity(Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        } catch (e: Exception) { Log.w(TAG, "wake screen failed", e) }
+        // Let Muslim Pro's adhan finish before MIYA starts talking.
+        waitForQuiet(System.currentTimeMillis() + 4 * 60_000L)
+    }
+
+    private fun waitForQuiet(deadline: Long) {
+        if (wakingFor == null) return
+        val busy = try {
+            getSystemService(AudioManager::class.java).activePlaybackConfigurations.any {
+                it.audioAttributes.usage != AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+            } && player == null
+        } catch (_: Exception) { false }
+        if (busy) heardOtherAudio = true
+        if (busy && System.currentTimeMillis() < deadline) main.postDelayed({ waitForQuiet(deadline) }, 2000)
+        else main.postDelayed(wakeStep, 1500)
+    }
+
+    private fun wakeSpeak() {
+        val p = wakingFor ?: return
+        if (System.currentTimeMillis() - wakeStarted > 30 * 60_000L) {
+            val line = giveUpLine(p); finishWakeUp(false); speak(line); return
+        }
+        wakeAttempt++
+        // Louder each time: 70%, 80%, 90%, then full alarm volume.
+        val am = getSystemService(AudioManager::class.java)
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val want = (max * minOf(1.0, 0.6 + 0.1 * wakeAttempt)).toInt().coerceAtLeast(savedAlarmVol)
+        try { am.setStreamVolume(AudioManager.STREAM_ALARM, want, 0) } catch (_: Exception) {}
+        WakeActivity.update(p, wakeAttempt)
+        wakeAwaitReply = true
+        adhanNext = wakeAttempt == 1 && !heardOtherAudio && prefs.getBoolean("prayerAdhan", true)
+        speak(wakeLine(p, wakeAttempt))
+    }
+
+    /** The Makkah adhan (CC BY 3.0, see assets/adhan/CREDITS.txt), played on the alarm stream. */
+    private fun playAdhan() {
+        if (wakingFor == null) return
+        val f = File(filesDir, "adhan-makkah.mp3")
+        try {
+            if (!f.isFile) assets.open("adhan/makkah.mp3").use { inp -> f.outputStream().use { inp.copyTo(it) } }
+        } catch (e: Exception) { Log.w(TAG, "adhan missing", e); resumeWake(); return }
+        state = "speaking"
+        Log.i(TAG, "playing adhan")
+        play(f) { resumeWake() }
+    }
+
+    private fun listenForWakeReply() {
+        if (wakingFor == null) return
+        wake?.stop(); listening = false
+        state = "hearing"
+        replyMode = true
+        main.postDelayed({ if (wakingFor != null) listenForCommand() else replyMode = false }, 200)
+    }
+
+    private val UP = Regex("\\b(i'?m|i am|im) (up|awake|getting up|wake)\\b|\\b(awake|i'?m up|wide awake|stop|alright|all right|okay i'?m)\\b", RegexOption.IGNORE_CASE)
+    private val SNOOZE = Regex("\\b(five|5|ten|10|few|couple) (more )?minutes?\\b|\\bsnooze\\b", RegexOption.IGNORE_CASE)
+
+    private fun onWakeReply(heard: List<String>) {
+        val p = wakingFor ?: return
+        Log.i(TAG, "wake reply: $heard")
+        when {
+            heard.any { UP.containsMatchIn(it) } -> { GhostBrain.ui?.onDone("awake for $p", "prayer", 0.0, true); finishWakeUp(true) }
+            heard.any { SNOOZE.containsMatchIn(it) } -> {
+                val mins = if (heard.any { Regex("\\b(ten|10)\\b").containsMatchIn(it) }) 10 else 5
+                resumeWake()
+                speak("Okay, $mins more minutes. I'll be back.")
+                main.removeCallbacks(wakeStep); main.postDelayed(wakeStep, mins * 60_000L)
+            }
+            else -> wakeNoReply()
+        }
+    }
+
+    private fun wakeNoReply() {
+        if (wakingFor == null) return
+        resumeWake()
+        main.removeCallbacks(wakeStep)
+        main.postDelayed(wakeStep, if (wakeAttempt < 4) 20_000L else 35_000L)
+    }
+
+    private fun finishWakeUp(awake: Boolean) {
+        val p = wakingFor ?: return
+        wakingFor = null; wakeAwaitReply = false; replyMode = false; adhanNext = false
+        player?.release(); player = null
+        main.removeCallbacks(wakeStep)
+        recognizer?.cancel()
+        WakeActivity.close()
+        if (awake) speak(doneLine(p))
+        // Put the alarm volume back once the last line has played.
+        main.postDelayed({
+            if (wakingFor == null && savedAlarmVol >= 0) {
+                try { getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVol, 0) } catch (_: Exception) {}
+                savedAlarmVol = -1
+            }
+        }, 8000)
+        try { wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
     }
 }

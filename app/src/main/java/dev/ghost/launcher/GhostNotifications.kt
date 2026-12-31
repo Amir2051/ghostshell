@@ -116,6 +116,12 @@ class GhostNotifications : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName == PrayerAlarm.MUSLIM_PRO && !sbn.isOngoing) {
+            val ex = sbn.notification.extras
+            val title = ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val text = ex.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+            try { PrayerAlarm.onMuslimPro(this, title, text) } catch (e: Exception) { android.util.Log.w("GhostNotifications", "prayer", e) }
+        }
         val n = toNote(sbn) ?: return
         val cam = isCamera(sbn.packageName)
         remember(n, cam)

@@ -24,6 +24,7 @@ import http.server
 import ipaddress
 import json
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I drops the script dir
 import eleven_key  # noqa: E402
@@ -88,6 +89,34 @@ def eleven_tts(text):
     TTS_CACHE.mkdir(parents=True, exist_ok=True)
     cached.write_bytes(audio)
     return audio
+
+
+ELEVEN_PAUSED_UNTIL = 0.0
+
+
+def voice_order():
+    """~/.config/ghostshell/voice.order: "eleven" = ElevenLabs first (most human), anything else = free voice first."""
+    f = CONF / "voice.order"
+    return f.read_text().strip().lower() if f.is_file() else "local"
+
+
+def speak_any(text):
+    """Speech in the preferred voice, falling back to the other one. If ElevenLabs fails (credits used up,
+    no internet), it is skipped for an hour and the free local voice takes over."""
+    global ELEVEN_PAUSED_UNTIL
+    if voice_order() == "eleven" and time.time() >= ELEVEN_PAUSED_UNTIL:
+        try:
+            return eleven_tts(text)
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            sys.stderr.write("ElevenLabs unavailable, using local voice for an hour: %s\n" % e)
+            ELEVEN_PAUSED_UNTIL = time.time() + 3600
+        audio = local_tts(text)
+        if audio is None:
+            raise RuntimeError("no voice available")
+        return audio
+    return local_tts(text) or eleven_tts(text)
 
 
 class Relay(http.server.BaseHTTPRequestHandler):
@@ -179,13 +208,21 @@ class Relay(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 8192:
                 return self.reply(413, {"error": "request_size"})
-            text = str(json.loads(self.rfile.read(size)).get("text", "")).strip()[:MAX_TTS_CHARS]
+            p = json.loads(self.rfile.read(size))
+            text = str(p.get("text", "")).strip()[:MAX_TTS_CHARS]
+            free_only = p.get("free") is True
             if not text:
                 raise ValueError
         except (ValueError, UnicodeError, AttributeError):
             return self.reply(400, {"error": "invalid_request"})
         try:
-            self.reply(200, local_tts(text) or eleven_tts(text), "audio/mpeg")
+            if free_only:
+                # Pre-made phrases never spend ElevenLabs credits.
+                audio = local_tts(text)
+                if audio is None:
+                    return self.reply(503, {"error": "local_voice_unavailable"})
+                return self.reply(200, audio, "audio/mpeg")
+            self.reply(200, speak_any(text), "audio/mpeg")
         except FileNotFoundError:
             self.reply(503, {"error": "tts_not_configured"})
         except Exception as e:

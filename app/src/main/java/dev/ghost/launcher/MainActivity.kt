@@ -114,6 +114,8 @@ class MainActivity : Activity() {
         }
         if (!prefs.getBoolean("avatarLiveDefault", false))
             prefs.edit().putBoolean("avatarLiveDefault", true).putString("avatarForm", "live").apply()
+        if (!prefs.getBoolean("avatarAnimeDefault", false))
+            prefs.edit().putBoolean("avatarAnimeDefault", true).putString("avatarForm", "anime").apply()
         buildUi()
         loadApps()
         boot()
@@ -924,15 +926,16 @@ class MainActivity : Activity() {
             "avatar" -> {
                 val v = arg.lowercase(Locale.US).trim()
                 when {
-                    v == "cycle" || v == "live" || v in AuroraView.FORMS -> {
+                    v == "anime" || v == "cycle" || v == "live" || v in AuroraView.FORMS -> {
                         prefs.edit().putString("avatarForm", v).apply()
                         print(when (v) {
+                            "anime" -> "avatar: live anime MIYA"
                             "cycle" -> "avatar: changes shape and colour every 10 seconds"
                             "live" -> "avatar: live hologram, colour changes every 10 seconds"
                             else -> "avatar: fixed to $v"
                         }, green)
                     }
-                    else -> print("avatar: ${prefs.getString("avatarForm", "live")} · usage: avatar live | avatar cycle | avatar ${AuroraView.FORMS.joinToString("|")}", dim)
+                    else -> print("avatar: ${prefs.getString("avatarForm", "anime")} · usage: avatar anime | avatar live | avatar cycle | avatar ${AuroraView.FORMS.joinToString("|")}", dim)
                 }
             }
             "theme" -> when (arg.lowercase(Locale.US)) {
@@ -1067,7 +1070,7 @@ class MainActivity : Activity() {
             "look [back] [question]" to "photo → faces + scene description",
             "face enroll <name> | list | forget <name> | who" to "on-device face recognition",
             "theme aurora|classic" to "switch the home screen look",
-            "avatar live|cycle|holo|orb|..." to "live hologram (default), shape changes every 10 s, or one shape",
+            "avatar anime|live|cycle|holo|..." to "live anime MIYA (default), hologram, shape changes every 10 s, or one shape",
             "aegis status|tasks|task|approvals|report|new|kill" to "control AegisGraph on the PC (new/kill: confirm with 'aegis yes new|kill')",
             "keyboard ghost|system" to "GhostShell's glass keyboard, or the system one",
             "memory [forget <x>|clear]" to "what MIYA and GHOST remember about you",
